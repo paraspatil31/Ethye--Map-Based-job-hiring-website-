@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
+import { useTranslation } from "react-i18next";
 import {
   MapPin, Search, Briefcase, Clock, DollarSign,
   LogOut, Bell, ChevronDown, SlidersHorizontal,
@@ -9,10 +10,19 @@ import {
   Eye, MoreHorizontal, ChevronRight, Inbox,
   BellRing, BellOff, Radar, Sliders, X, Zap,
   Mail, Smartphone, CircleDot, ChevronUp,
+  Plus, Edit3, Trash2, AlertCircle, AlertTriangle, Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getUser, clearSession } from "@/lib/api";
+import { getUser, clearSession, getToken } from "@/lib/api";
+import { NotificationBell } from "@/components/NotificationBell";
+import { notificationsApi, type ApiNotification } from "@/api/notifications";
+import { RoleSwitcherDropdown } from "@/components/RoleSwitcherDropdown";
+import { jobAlertsApi, type JobAlert } from "@/api/job-alerts";
+import { JobAlertModal } from "@/components/JobAlertModal";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { categoryLabel } from "@/lib/categories";
+
 
 /* ─── Types ─────────────────────────────────────────────────── */
 type AppStatus = "applied" | "reviewing" | "interview" | "offer" | "rejected";
@@ -27,18 +37,6 @@ interface Application {
   note?: string;
 }
 
-interface Notification {
-  id: string;
-  type: "new_job" | "status_change" | "saved_match";
-  title: string;
-  body: string;
-  distance?: string;
-  time: string;
-  read: boolean;
-  logo?: string;
-  logoColor?: string;
-}
-
 interface AlertSettings {
   enabled: boolean;
   radius: number;
@@ -48,38 +46,80 @@ interface AlertSettings {
   pushAlerts: boolean;
 }
 
-/* ─── Mock data ──────────────────────────────────────────────── */
 const MOCK_JOBS = [
-  { id: "1", title: "Frontend Developer",     company: "TechHub SF",   type: "full-time", location: "San Francisco, CA", salary: "$90k–$120k",  distance: "1.2 mi", posted: "2 days ago", skills: ["React", "TypeScript", "Tailwind"],       logo: "TH", logoColor: "bg-blue-500" },
-  { id: "2", title: "UX Designer",            company: "DesignCo",     type: "contract",  location: "San Francisco, CA", salary: "$75k–$95k",   distance: "0.8 mi", posted: "1 day ago",  skills: ["Figma", "Prototyping", "User Research"],  logo: "DC", logoColor: "bg-purple-500" },
-  { id: "3", title: "Product Manager",        company: "GrowthLabs",   type: "full-time", location: "Oakland, CA",       salary: "$110k–$140k", distance: "3.4 mi", posted: "Today",      skills: ["Roadmapping", "Agile", "Analytics"],      logo: "GL", logoColor: "bg-green-500" },
-  { id: "4", title: "Backend Engineer",       company: "DataStream",   type: "part-time", location: "San Francisco, CA", salary: "$70k–$90k",   distance: "2.1 mi", posted: "3 days ago", skills: ["Node.js", "MongoDB", "AWS"],              logo: "DS", logoColor: "bg-orange-500" },
-  { id: "5", title: "Marketing Specialist",   company: "BrandForward", type: "full-time", location: "San Francisco, CA", salary: "$60k–$80k",   distance: "1.8 mi", posted: "Today",      skills: ["SEO", "Content", "Analytics"],            logo: "BF", logoColor: "bg-pink-500" },
-  { id: "6", title: "DevOps Engineer",        company: "CloudBase",    type: "contract",  location: "Remote / SF",       salary: "$100k–$130k", distance: "Remote", posted: "5 days ago", skills: ["Kubernetes", "Docker", "CI/CD"],          logo: "CB", logoColor: "bg-cyan-500" },
+  { id: "1", title: "Retail Store Supervisor",     company: "Metro Mart",     type: "full-time", location: "Kothrud, Pune", salary: "₹25,000–₹35,000 / mo", distance: "1.2 km", posted: "2 days ago", skills: ["Inventory", "Customer Service", "Billing"], logo: "MM", logoColor: "bg-blue-500" },
+  { id: "2", title: "Salon Stylist & Beautician", company: "Glow & Style",   type: "contract",  location: "Baner, Pune",   salary: "₹20,000–₹30,000 / mo", distance: "0.8 km", posted: "1 day ago",  skills: ["Hair Styling", "Skincare", "Client Care"],   logo: "GS", logoColor: "bg-purple-500" },
+  { id: "3", title: "Delivery Operations Lead",   company: "SwiftLogistics", type: "full-time", location: "Hinjawadi, Pune", salary: "₹28,000–₹38,000 / mo", distance: "3.4 km", posted: "Today",      skills: ["Fleet Mgmt", "Route Planning", "Dispatch"], logo: "SL", logoColor: "bg-green-500" },
+  { id: "4", title: "Backend Engineer",           company: "DataStream Tech", type: "part-time", location: "Viman Nagar, Pune", salary: "₹50,000–₹75,000 / mo", distance: "2.1 km", posted: "3 days ago", skills: ["Node.js", "MongoDB", "Express"],           logo: "DS", logoColor: "bg-orange-500" },
+  { id: "5", title: "Cafe Barista & Counter Staff", company: "Bean Brew Cafe", type: "full-time", location: "FC Road, Pune", salary: "₹18,000–₹24,000 / mo", distance: "1.8 km", posted: "Today",      skills: ["Espresso", "POS Billing", "Hospitality"],    logo: "BB", logoColor: "bg-pink-500" },
+  { id: "6", title: "Office Admin Assistant",     company: "Apex Corp",      type: "contract",  location: "Shivaji Nagar, Pune", salary: "₹22,000–₹28,000 / mo", distance: "4.5 km", posted: "5 days ago", skills: ["MS Excel", "Documentation", "Communication"], logo: "AC", logoColor: "bg-cyan-500" },
 ];
 
-const INITIAL_APPLICATIONS: Application[] = [
-  { id: "a1", title: "Senior React Developer", company: "TechHub SF",   location: "San Francisco, CA", salary: "$90k–$120k",  type: "full-time", logo: "TH", logoColor: "bg-blue-500",   appliedDate: "Jun 7, 2026",  status: "interview", note: "Prepare system design questions. Interview is scheduled for Jun 15.", timeline: [{ label: "Applied", date: "Jun 7", done: true }, { label: "Under Review", date: "Jun 9", done: true }, { label: "Interview", date: "Jun 15", done: false }, { label: "Decision", date: "—", done: false }] },
-  { id: "a2", title: "UX Designer",            company: "DesignCo",     location: "San Francisco, CA", salary: "$75k–$95k",   type: "contract",  logo: "DC", logoColor: "bg-purple-500", appliedDate: "Jun 4, 2026",  status: "offer",     note: "Offer letter received — $88k base + benefits. Deadline Jun 14.", timeline: [{ label: "Applied", date: "Jun 4", done: true }, { label: "Under Review", date: "Jun 6", done: true }, { label: "Interview", date: "Jun 9", done: true }, { label: "Decision", date: "Jun 11", done: true }] },
-  { id: "a3", title: "Product Manager",        company: "GrowthLabs",   location: "Oakland, CA",       salary: "$110k–$140k", type: "full-time", logo: "GL", logoColor: "bg-green-500",  appliedDate: "Jun 1, 2026",  status: "rejected",  timeline: [{ label: "Applied", date: "Jun 1", done: true }, { label: "Under Review", date: "Jun 3", done: true }, { label: "Interview", date: "—", done: false }, { label: "Decision", date: "Jun 8", done: true }] },
-  { id: "a4", title: "DevOps Engineer",        company: "CloudBase",    location: "Remote / SF",       salary: "$100k–$130k", type: "contract",  logo: "CB", logoColor: "bg-cyan-500",   appliedDate: "Jun 9, 2026",  status: "applied",   timeline: [{ label: "Applied", date: "Jun 9", done: true }, { label: "Under Review", date: "—", done: false }, { label: "Interview", date: "—", done: false }, { label: "Decision", date: "—", done: false }] },
-  { id: "a5", title: "Backend Engineer",       company: "DataStream",   location: "San Francisco, CA", salary: "$70k–$90k",   type: "part-time", logo: "DS", logoColor: "bg-orange-500", appliedDate: "May 28, 2026", status: "reviewing", timeline: [{ label: "Applied", date: "May 28", done: true }, { label: "Under Review", date: "Jun 2", done: true }, { label: "Interview", date: "—", done: false }, { label: "Decision", date: "—", done: false }] },
-];
+import { jobsApi } from "@/api/jobs";
+import { applicationsApi, type Application as ApiApplication } from "@/api/applications";
 
-const INITIAL_NOTIFICATIONS: Notification[] = [
-  { id: "n1", type: "new_job",      title: "New job near you",           body: "Senior React Developer at NovaTech is 0.6 mi away",   distance: "0.6 mi", time: "2 min ago",   read: false, logo: "NT", logoColor: "bg-violet-500" },
-  { id: "n2", type: "status_change",title: "Application update",         body: "TechHub SF moved you to Interview stage",                              time: "1 hr ago",    read: false, logo: "TH", logoColor: "bg-blue-500" },
-  { id: "n3", type: "saved_match",  title: "Saved job match nearby",     body: "UX Designer at DesignCo matches your saved alert",   distance: "0.8 mi", time: "3 hrs ago",   read: false, logo: "DC", logoColor: "bg-purple-500" },
-  { id: "n4", type: "new_job",      title: "New job near you",           body: "Data Analyst at InsightCo is 2.3 mi away",           distance: "2.3 mi", time: "5 hrs ago",   read: true,  logo: "IC", logoColor: "bg-teal-500" },
-  { id: "n5", type: "status_change",title: "Application update",         body: "DesignCo sent you an offer — review by Jun 14",                        time: "Yesterday",   read: true,  logo: "DC", logoColor: "bg-purple-500" },
-  { id: "n6", type: "new_job",      title: "New job near you",           body: "Full-stack Engineer at Uplift Inc is 1.4 mi away",   distance: "1.4 mi", time: "Yesterday",   read: true,  logo: "UI", logoColor: "bg-rose-500" },
-];
+const mapApiAppToDisplay = (app: ApiApplication): Application => {
+  const job = typeof app.jobId === "object" && app.jobId !== null ? app.jobId : null;
+  const appliedDate = app.createdAt
+    ? new Date(app.createdAt).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : "Recently";
 
-const SIMULATED_JOBS = [
-  { title: "React Native Developer", company: "MobileFirst", distance: "0.4 mi", salary: "$95k–$125k", logo: "MF", logoColor: "bg-emerald-500" },
-  { title: "Data Scientist",         company: "AnalyticHub", distance: "1.1 mi", salary: "$105k–$135k", logo: "AH", logoColor: "bg-indigo-500" },
-  { title: "Cloud Architect",        company: "SkyOps",      distance: "2.2 mi", salary: "$120k–$160k", logo: "SO", logoColor: "bg-sky-500" },
-];
+  const stages: { label: string; key: AppStatus }[] = [
+    { label: "Applied", key: "applied" },
+    { label: "Under Review", key: "reviewing" },
+    { label: "Interview", key: "interview" },
+    { label: "Decision", key: app.status === "rejected" ? "rejected" : "offer" },
+  ];
+
+  const statusOrder: Record<string, number> = {
+    applied: 1,
+    reviewing: 2,
+    interview: 3,
+    offer: 4,
+    rejected: 4,
+    withdrawn: 0,
+  };
+
+  const currentLevel = statusOrder[app.status] ?? 1;
+
+  const timeline = stages.map((st, idx) => {
+    const stageLevel = idx + 1;
+    const historyItem = app.statusHistory?.find((h) => h.status === st.key);
+    return {
+      label: st.label,
+      date: historyItem
+        ? new Date(historyItem.at).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+          })
+        : stageLevel <= currentLevel
+        ? "Done"
+        : "—",
+      done: stageLevel <= currentLevel,
+    };
+  });
+
+  return {
+    id: app._id,
+    title: job?.title ?? "Job Listing",
+    company: job?.company ?? "Company",
+    location: job?.location ?? "",
+    salary: job?.salary ?? "Competitive",
+    type: job?.type ?? "full-time",
+    logo: (job?.company ?? "JN").slice(0, 2).toUpperCase(),
+    logoColor: "bg-blue-500",
+    appliedDate,
+    status: (app.status === "withdrawn" ? "rejected" : app.status) as AppStatus,
+    timeline,
+    note: app.note,
+  };
+};
+
+const INITIAL_APPLICATIONS: Application[] = [];
 
 const TYPE_LABELS: Record<string, string> = { "full-time": "Full-time", "part-time": "Part-time", contract: "Contract", freelance: "Freelance" };
 const TYPE_COLORS: Record<string, string> = { "full-time": "bg-green-100 text-green-700", "part-time": "bg-blue-100 text-blue-700", contract: "bg-orange-100 text-orange-700", freelance: "bg-purple-100 text-purple-700" };
@@ -93,8 +133,16 @@ const STATUS_CONFIG: Record<AppStatus, { label: string; color: string; bg: strin
 };
 
 /* ─── Toast component ────────────────────────────────────────── */
-interface ToastProps { id: string; title: string; body: string; distance: string; logo: string; logoColor: string; onDismiss: (id: string) => void; }
-function JobToast({ id, title, body, distance, logo, logoColor, onDismiss }: ToastProps) {
+interface ToastProps {
+  id: string;
+  title: string;
+  body: string;
+  distance?: string;
+  logo?: string;
+  logoColor?: string;
+  onDismiss: (id: string) => void;
+}
+function JobToast({ id, title, body, distance, logo = "JN", logoColor = "bg-primary", onDismiss }: ToastProps) {
   useEffect(() => {
     const t = setTimeout(() => onDismiss(id), 6000);
     return () => clearTimeout(t);
@@ -117,7 +165,7 @@ function JobToast({ id, title, body, distance, logo, logoColor, onDismiss }: Toa
           <p className="text-xs font-bold text-primary">{title}</p>
         </div>
         <p className="text-sm font-semibold text-foreground leading-snug">{body}</p>
-        <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1"><MapPin className="w-3 h-3" />{distance} away</p>
+        {distance ? <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1"><MapPin className="w-3 h-3" />{distance} away</p> : null}
       </div>
       <button onClick={() => onDismiss(id)} className="flex-shrink-0 w-6 h-6 rounded-full bg-secondary flex items-center justify-center text-muted-foreground hover:bg-secondary/80 mt-0.5">
         <X className="w-3 h-3" />
@@ -148,9 +196,16 @@ function Timeline({ steps, status }: { steps: Application["timeline"]; status: A
 
 /* ─── Main component ─────────────────────────────────────────── */
 export default function SeekerDashboard() {
+  const { t } = useTranslation(["nav", "jobs", "alerts", "common", "categories"]);
   const [, navigate] = useLocation();
   const user = getUser();
-  const [tab, setTab] = useState<Tab>("browse");
+  const [tab, setTab] = useState<Tab>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search).get("tab");
+      if (p === "applications" || p === "alerts" || p === "browse") return p;
+    } catch {}
+    return "browse";
+  });
   const [search, setSearch] = useState("");
   const [activeType, setActiveType] = useState("all");
   const [saved, setSaved] = useState<Set<string>>(new Set());
@@ -158,61 +213,329 @@ export default function SeekerDashboard() {
   const [statusFilter, setStatusFilter] = useState<AppStatus | "all">("all");
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  /* ── Notifications ── */
-  const [notifications, setNotifications] = useState<Notification[]>(INITIAL_NOTIFICATIONS);
-  const [showNotifPanel, setShowNotifPanel] = useState(false);
-  const [toasts, setToasts] = useState<(ToastProps & { id: string })[]>([]);
-  const simIdx = useRef(0);
+  /* ── Real Notifications (NOTIF-001) ── */
+  const [notifications, setNotifications] = useState<ApiNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [toasts, setToasts] = useState<ToastProps[]>([]);
 
-  /* ── Alert settings ── */
-  const [alertSettings, setAlertSettings] = useState<AlertSettings>({
-    enabled: true, radius: 5, jobTypes: ["full-time", "contract"],
-    keywords: "React, TypeScript, Frontend", emailAlerts: true, pushAlerts: true,
-  });
-  const [alertSaved, setAlertSaved] = useState(false);
+  const loadNotifications = useCallback(async () => {
+    try {
+      const res = await notificationsApi.list({ limit: 30 });
+      setNotifications(res.notifications);
+      setUnreadCount(res.unreadCount);
+    } catch {
+      // ignore
+    }
+  }, []);
 
-  /* ── Simulate new job arriving nearby ── */
   useEffect(() => {
-    if (!alertSettings.enabled) return;
-    const fire = () => {
-      const job = SIMULATED_JOBS[simIdx.current % SIMULATED_JOBS.length];
-      simIdx.current++;
-      const newNotif: Notification = {
-        id: `sim-${Date.now()}`, type: "new_job",
-        title: "New job near you",
-        body: `${job.title} at ${job.company}`,
-        distance: job.distance, time: "Just now",
-        read: false, logo: job.logo, logoColor: job.logoColor,
-      };
-      setNotifications((p) => [newNotif, ...p]);
-      setToasts((p) => [...p, { ...newNotif, onDismiss: dismissToast }]);
-    };
-    const t = setTimeout(fire, 5000);
-    const t2 = setTimeout(fire, 14000);
-    return () => { clearTimeout(t); clearTimeout(t2); };
-  }, [alertSettings.enabled]);
+    loadNotifications();
+  }, [loadNotifications]);
 
-  const dismissToast = (id: string) => setToasts((p) => p.filter((t) => t.id !== id));
-  const unreadCount = notifications.filter((n) => !n.read).length;
-  const markAllRead = () => setNotifications((p) => p.map((n) => ({ ...n, read: true })));
-  const markRead = (id: string) => setNotifications((p) => p.map((n) => n.id === id ? { ...n, read: true } : n));
-
-  const signOut = () => { clearSession(); navigate("/"); };
-
-  const applyToJob = (jobId: string) => {
-    const job = MOCK_JOBS.find((j) => j.id === jobId);
-    if (!job || applications.some((a) => a.title === job.title && a.company === job.company)) return;
-    setApplications((prev) => [{
-      id: `a${Date.now()}`, title: job.title, company: job.company, location: job.location,
-      salary: job.salary, type: job.type, logo: job.logo, logoColor: job.logoColor,
-      appliedDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      status: "applied",
-      timeline: [{ label: "Applied", date: "Today", done: true }, { label: "Under Review", date: "—", done: false }, { label: "Interview", date: "—", done: false }, { label: "Decision", date: "—", done: false }],
-    }, ...prev]);
-    setTab("applications");
+  const markAllRead = async () => {
+    try {
+      await notificationsApi.markAllRead();
+      setNotifications((p) => p.map((n) => ({ ...n, read: true })));
+      setUnreadCount(0);
+    } catch {
+      // ignore
+    }
   };
 
-  const filteredJobs = MOCK_JOBS.filter((j) => {
+  const markRead = async (id: string, link?: string) => {
+    try {
+      await notificationsApi.markRead(id);
+      setNotifications((p) => p.map((n) => (n._id === id ? { ...n, read: true } : n)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+      if (link) navigate(link);
+    } catch {
+      if (link) navigate(link);
+    }
+  };
+
+  /* ── Real Job Alerts (SEEK-003) ── */
+  const [alerts, setAlerts] = useState<JobAlert[]>([]);
+  const [alertCount, setAlertCount] = useState<number>(0);
+  const [alertsLoading, setAlertsLoading] = useState<boolean>(false);
+  const [alertModalOpen, setAlertModalOpen] = useState<boolean>(false);
+  const [editingAlert, setEditingAlert] = useState<JobAlert | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const loadAlerts = useCallback(async () => {
+    try {
+      setAlertsLoading(true);
+      const res = await jobAlertsApi.getJobAlerts();
+      setAlerts(res.alerts || []);
+      setAlertCount(res.count ?? res.alerts?.length ?? 0);
+    } catch {
+      // ignore
+    } finally {
+      setAlertsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAlerts();
+  }, [loadAlerts]);
+
+  const toggleAlertEnabled = async (alert: JobAlert) => {
+    const previous = alert.isEnabled;
+    const nextVal = !previous;
+    setAlerts((prev) =>
+      prev.map((a) => (a._id === alert._id ? { ...a, isEnabled: nextVal } : a))
+    );
+    try {
+      await jobAlertsApi.updateJobAlert(alert._id, { isEnabled: nextVal });
+    } catch {
+      setAlerts((prev) =>
+        prev.map((a) => (a._id === alert._id ? { ...a, isEnabled: previous } : a))
+      );
+    }
+  };
+
+  const handleDeleteAlert = async (id: string) => {
+    try {
+      setDeletingId(id);
+      await jobAlertsApi.deleteJobAlert(id);
+      setAlerts((prev) => prev.filter((a) => a._id !== id));
+      setAlertCount((c) => Math.max(0, c - 1));
+      setDeleteConfirmId(null);
+    } catch {
+      // ignore
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleAlertSaved = (saved: JobAlert) => {
+    setAlerts((prev) => {
+      const exists = prev.some((a) => a._id === saved._id);
+      if (exists) {
+        return prev.map((a) => (a._id === saved._id ? saved : a));
+      }
+      return [saved, ...prev];
+    });
+    setAlertCount((c) => (alerts.some((a) => a._id === saved._id) ? c : c + 1));
+  };
+
+
+  /* ── Subscribe to server-sent events for real notifications ── */
+  useEffect(() => {
+    let src: EventSource | null = null;
+    const token = getToken();
+    if (!token) return;
+
+    const connect = () => {
+      src = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
+      src.addEventListener("open", () => {
+        console.log("SSE seeker connected");
+      });
+      src.addEventListener("notification", (e: MessageEvent) => {
+        try {
+          const notif = JSON.parse(e.data) as ApiNotification;
+          setNotifications((p) => [notif, ...p.filter((n) => n._id !== notif._id)]);
+          setUnreadCount((c) => c + 1);
+          setToasts((p) => [
+            {
+              id: notif._id,
+              title: notif.title,
+              body: notif.message,
+              distance: "",
+              logo: "JN",
+              logoColor: "bg-primary",
+              onDismiss: dismissToast,
+            },
+            ...p,
+          ]);
+
+          if (notif.type === "application_status") {
+            applicationsApi
+              .getMyApplications()
+              .then((res) => {
+                if (res.applications) {
+                  setApplications(res.applications.map(mapApiAppToDisplay));
+                }
+              })
+              .catch(() => {});
+          }
+        } catch (err) {
+          console.error("SSE notification parse failed", err);
+        }
+      });
+
+      src.addEventListener("status_change", (e: MessageEvent) => {
+        try {
+          const data = JSON.parse(e.data);
+          setToasts((p) => [
+            {
+              id: `stat-${Date.now()}`,
+              title: "Application status updated",
+              body: `${data.company ?? "Company"} updated your application for ${
+                data.jobTitle ?? "job"
+              } to "${data.newStatus}"`,
+              distance: "",
+              logo: (data.company || "JN").slice(0, 2).toUpperCase(),
+              logoColor: "bg-amber-500",
+              onDismiss: dismissToast,
+            },
+            ...p,
+          ]);
+
+          applicationsApi
+            .getMyApplications()
+            .then((res) => {
+              if (res.applications) {
+                setApplications(res.applications.map(mapApiAppToDisplay));
+              }
+            })
+            .catch(() => {});
+        } catch (err) {
+          console.error("SSE status_change parse failed", err);
+        }
+      });
+
+      src.onerror = (event) => {
+        console.warn("SSE seeker error", event);
+        if (src) {
+          src.close();
+          src = null;
+        }
+        setTimeout(connect, 3000);
+      };
+    };
+    connect();
+    return () => {
+      if (src) src.close();
+    };
+  }, []);
+
+  const dismissToast = (id: string) => setToasts((p) => p.filter((t) => t.id !== id));
+
+  const signOut = () => {
+    clearSession();
+    navigate("/");
+  };
+
+  const applyToJob = async (jobId: string) => {
+    try {
+      const res = await applicationsApi.apply(jobId);
+      const mapped = mapApiAppToDisplay(res.application);
+      setApplications((prev) => [mapped, ...prev.filter((a) => a.id !== mapped.id)]);
+      setTab("applications");
+    } catch (err) {
+      console.error("Failed to apply to job via API:", err);
+      // Fallback optimistic update if job is in local mock list
+      const job = jobsList.find((j) => j.id === jobId) ?? MOCK_JOBS.find((j) => j.id === jobId);
+      if (job && !applications.some((a) => a.title === job.title && a.company === job.company)) {
+        setApplications((prev) => [
+          {
+            id: `a${Date.now()}`,
+            title: job.title,
+            company: job.company,
+            location: job.location,
+            salary: job.salary,
+            type: job.type,
+            logo: job.logo,
+            logoColor: job.logoColor,
+            appliedDate: new Date().toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            }),
+            status: "applied",
+            timeline: [
+              { label: "Applied", date: "Today", done: true },
+              { label: "Under Review", date: "—", done: false },
+              { label: "Interview", date: "—", done: false },
+              { label: "Decision", date: "—", done: false },
+            ],
+          },
+          ...prev,
+        ]);
+        setTab("applications");
+      }
+    }
+  };
+
+  const toggleSave = async (jobId: string) => {
+    const isSaved = saved.has(jobId);
+    setSaved((prev) => {
+      const next = new Set(prev);
+      if (isSaved) next.delete(jobId);
+      else next.add(jobId);
+      return next;
+    });
+
+    try {
+      if (isSaved) {
+        await applicationsApi.unsaveJob(jobId);
+      } else {
+        await applicationsApi.saveJob(jobId);
+      }
+    } catch (err) {
+      console.error("Failed to toggle save:", err);
+      setSaved((prev) => {
+        const next = new Set(prev);
+        if (isSaved) next.add(jobId);
+        else next.delete(jobId);
+        return next;
+      });
+    }
+  };
+
+  const [jobsList, setJobsList] = useState(MOCK_JOBS);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const [jobsRes, appsRes, savedRes] = await Promise.all([
+          jobsApi.list().catch(() => null),
+          applicationsApi.getMyApplications().catch(() => null),
+          applicationsApi.getMySavedJobs().catch(() => null),
+        ]);
+        if (!mounted) return;
+
+        if (jobsRes?.jobs?.length) {
+          const mapped = jobsRes.jobs.map((j) => ({
+            id: j._id,
+            title: j.title,
+            company: j.company,
+            type: j.type,
+            location: j.location,
+            salary: j.salary ?? "",
+            distance: j.distance ? `${(j.distance / 1000).toFixed(1)} km` : "",
+            posted: j.createdAt ? new Date(j.createdAt).toLocaleDateString() : "",
+            skills: j.skills ?? [],
+            logo: (j.company || "").slice(0, 2).toUpperCase(),
+            logoColor: "bg-secondary",
+          }));
+          setJobsList(mapped as any);
+        }
+
+        if (appsRes?.applications) {
+          setApplications(appsRes.applications.map(mapApiAppToDisplay));
+        }
+
+        if (savedRes?.savedJobs?.length) {
+          const ids = new Set(
+            savedRes.savedJobs
+              .map((sj) => sj.jobId?._id)
+              .filter(Boolean) as string[]
+          );
+          setSaved(ids);
+        }
+      } catch (err) {
+        console.error("Failed to load seeker data:", err);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const filteredJobs = jobsList.filter((j) => {
     const q = search.toLowerCase();
     return (!search || j.title.toLowerCase().includes(q) || j.company.toLowerCase().includes(q) || j.skills.some((s) => s.toLowerCase().includes(q))) && (activeType === "all" || j.type === activeType);
   });
@@ -220,17 +543,6 @@ export default function SeekerDashboard() {
   const filteredApps = applications.filter((a) => statusFilter === "all" || a.status === statusFilter);
   const appCounts: Record<string, number> = { all: applications.length };
   applications.forEach((a) => { appCounts[a.status] = (appCounts[a.status] ?? 0) + 1; });
-
-  const toggleJobType = (t: string) =>
-    setAlertSettings((p) => ({ ...p, jobTypes: p.jobTypes.includes(t) ? p.jobTypes.filter((x) => x !== t) : [...p.jobTypes, t] }));
-
-  const saveAlerts = () => { setAlertSaved(true); setTimeout(() => setAlertSaved(false), 2000); };
-
-  const notifIcon = (type: Notification["type"]) => {
-    if (type === "new_job") return <Radar className="w-3.5 h-3.5 text-primary" />;
-    if (type === "status_change") return <TrendingUp className="w-3.5 h-3.5 text-amber-500" />;
-    return <BookmarkPlus className="w-3.5 h-3.5 text-green-500" />;
-  };
 
   return (
     <div className="min-h-screen bg-[#f8fafc] font-sans">
@@ -256,109 +568,11 @@ export default function SeekerDashboard() {
             <span className="font-extrabold text-base tracking-tight">JobNearby</span>
           </Link>
           <div className="flex items-center gap-3">
-            {/* Bell */}
-            <div className="relative">
-              <button
-                onClick={() => setShowNotifPanel((p) => !p)}
-                className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-colors ${showNotifPanel ? "bg-primary text-white" : "bg-secondary text-muted-foreground hover:bg-secondary/80"}`}
-              >
-                {unreadCount > 0 ? <BellRing className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
-                {unreadCount > 0 && (
-                  <motion.span
-                    initial={{ scale: 0 }} animate={{ scale: 1 }}
-                    className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white"
-                  >
-                    {unreadCount > 9 ? "9+" : unreadCount}
-                  </motion.span>
-                )}
-              </button>
-
-              {/* Notification panel dropdown */}
-              <AnimatePresence>
-                {showNotifPanel && (
-                  <>
-                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setShowNotifPanel(false)} className="fixed inset-0 z-40" />
-                    <motion.div
-                      initial={{ opacity: 0, y: 8, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 8, scale: 0.97 }}
-                      transition={{ type: "spring", stiffness: 320, damping: 28 }}
-                      className="absolute right-0 top-12 w-80 bg-white rounded-2xl shadow-2xl border border-border/60 z-50 overflow-hidden"
-                    >
-                      <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
-                        <div>
-                          <h4 className="font-extrabold text-sm">Notifications</h4>
-                          {unreadCount > 0 && <p className="text-xs text-muted-foreground">{unreadCount} unread</p>}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {unreadCount > 0 && (
-                            <button onClick={markAllRead} className="text-xs text-primary font-semibold hover:text-primary/80 transition-colors">
-                              Mark all read
-                            </button>
-                          )}
-                          <button onClick={() => setShowNotifPanel(false)} className="w-6 h-6 rounded-full bg-secondary flex items-center justify-center text-muted-foreground hover:bg-secondary/80">
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="max-h-80 overflow-y-auto divide-y divide-border/40">
-                        {notifications.length === 0 && (
-                          <div className="py-10 text-center text-muted-foreground">
-                            <BellOff className="w-8 h-8 mx-auto mb-2 opacity-20" />
-                            <p className="text-sm font-medium">No notifications yet</p>
-                          </div>
-                        )}
-                        {notifications.map((n) => (
-                          <button key={n.id} onClick={() => markRead(n.id)}
-                            className={`w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-secondary/40 transition-colors ${!n.read ? "bg-primary/4" : ""}`}
-                          >
-                            <div className={`w-9 h-9 rounded-xl ${n.logoColor ?? "bg-secondary"} flex items-center justify-center text-white text-xs font-extrabold flex-shrink-0`}>
-                              {n.logo ?? "?"}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-1.5 mb-0.5">
-                                {notifIcon(n.type)}
-                                <p className="text-xs font-bold truncate">{n.title}</p>
-                                {!n.read && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0 ml-auto" />}
-                              </div>
-                              <p className="text-xs text-muted-foreground leading-snug">{n.body}</p>
-                              <div className="flex items-center gap-2 mt-1">
-                                {n.distance && <span className="text-[10px] text-primary font-semibold flex items-center gap-0.5"><MapPin className="w-2.5 h-2.5" />{n.distance}</span>}
-                                <span className="text-[10px] text-muted-foreground">{n.time}</span>
-                              </div>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="px-4 py-2.5 border-t border-border/50">
-                        <button onClick={() => { setShowNotifPanel(false); setTab("alerts"); }}
-                          className="w-full text-xs font-semibold text-primary hover:text-primary/80 transition-colors flex items-center justify-center gap-1.5 py-1"
-                        >
-                          <Sliders className="w-3.5 h-3.5" /> Manage alert settings
-                        </button>
-                      </div>
-                    </motion.div>
-                  </>
-                )}
-              </AnimatePresence>
+            <LanguageSwitcher variant="pill" />
+            <NotificationBell />
+            <div className="pl-3 border-l border-border">
+              <RoleSwitcherDropdown />
             </div>
-
-            <div className="flex items-center gap-2 pl-3 border-l border-border">
-              <div className="w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center text-primary text-xs font-bold">
-                {user?.fullName?.[0]?.toUpperCase() ?? "U"}
-              </div>
-              <div className="hidden sm:block">
-                <p className="text-sm font-semibold leading-none">{user?.fullName ?? "Seeker"}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">Job Seeker</p>
-              </div>
-              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-            </div>
-            <button onClick={signOut} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors ml-1">
-              <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
           </div>
         </div>
       </header>
@@ -382,7 +596,7 @@ export default function SeekerDashboard() {
             {[
               { icon: Briefcase,   label: "Jobs nearby",   value: "24" },
               { icon: TrendingUp,  label: "Applications",  value: String(applications.length) },
-              { icon: Radar,       label: "Alerts active", value: alertSettings.enabled ? "On" : "Off" },
+              { icon: Radar,       label: "Alerts active", value: alerts.filter(a => a.isEnabled).length > 0 ? `${alerts.filter(a => a.isEnabled).length} active` : "None" },
             ].map(({ icon: Icon, label, value }) => (
               <div key={label} className="text-center">
                 <div className="w-10 h-10 rounded-xl bg-white/25 flex items-center justify-center mx-auto mb-1"><Icon className="w-5 h-5" /></div>
@@ -395,11 +609,13 @@ export default function SeekerDashboard() {
 
         {/* ── Tab switcher ── */}
         <div className="flex items-center gap-1 p-1 bg-white border border-border/50 rounded-xl shadow-sm w-fit mb-6">
-          {([
-            { key: "browse",       label: "Browse Jobs",    icon: Search,   count: undefined },
-            { key: "applications", label: "My Applications",icon: Inbox,    count: applications.length },
-            { key: "alerts",       label: "Job Alerts",     icon: BellRing, count: unreadCount || undefined },
-          ] as const).map(({ key, label, icon: Icon, count }) => (
+          {(
+            [
+              { key: "browse", label: t("nav:findJobs"), icon: Search, count: undefined },
+              { key: "applications", label: t("nav:myApplications"), icon: Inbox, count: applications.length },
+              { key: "alerts", label: t("nav:jobAlerts"), icon: BellRing, count: unreadCount || undefined },
+            ] as Array<{ key: "browse" | "applications" | "alerts"; label: string; icon: typeof Search; count?: number }>
+          ).map(({ key, label, icon: Icon, count }) => (
             <button key={key} onClick={() => setTab(key)}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${tab === key ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
             >
@@ -456,8 +672,13 @@ export default function SeekerDashboard() {
                             <p className="text-xs text-muted-foreground mt-0.5">{job.company}</p>
                           </div>
                         </div>
-                        <button onClick={() => setSaved((p) => { const n = new Set(p); n.has(job.id) ? n.delete(job.id) : n.add(job.id); return n; })}
-                          className={`flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all ${saved.has(job.id) ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:bg-primary/10 hover:text-primary"}`}
+                        <button
+                          onClick={() => toggleSave(job.id)}
+                          className={`flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
+                            saved.has(job.id)
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-secondary text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                          }`}
                         >
                           <BookmarkPlus className="w-3.5 h-3.5" />
                         </button>
@@ -584,169 +805,318 @@ export default function SeekerDashboard() {
             </motion.div>
           )}
 
-          {/* ══════════════ JOB ALERTS TAB ══════════════ */}
+          {/* ══════════════ JOB ALERTS TAB (SEEK-003) ══════════════ */}
           {tab === "alerts" && (
             <motion.div key="alerts" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
-              <div className="grid lg:grid-cols-[1fr_360px] gap-6">
+              <div className="grid lg:grid-cols-[1fr_380px] gap-6">
 
-                {/* Left: Alert settings */}
+                {/* Left: Saved Job Alerts */}
                 <div className="space-y-5">
-
-                  {/* Master toggle */}
+                  {/* Header / Quota Card */}
                   <div className="bg-white rounded-2xl border border-border/50 shadow-sm p-5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="flex items-center gap-3">
-                        <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${alertSettings.enabled ? "bg-primary/15 text-primary" : "bg-secondary text-muted-foreground"}`}>
-                          <Radar className="w-5 h-5" />
+                        <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
+                          <Radar className="w-6 h-6 animate-pulse" />
                         </div>
                         <div>
-                          <h3 className="font-extrabold">Job Alerts</h3>
-                          <p className="text-sm text-muted-foreground">{alertSettings.enabled ? "Actively scanning for jobs nearby" : "Alerts are paused"}</p>
+                          <div className="flex items-center gap-2">
+                            <h3 className="font-extrabold text-lg text-foreground">{t("alerts:myJobAlerts")}</h3>
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/20">
+                              {t("alerts:quotaBanner", { count: alertCount, max: 5 })}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {t("alerts:liveAlertSubtitle")}
+                          </p>
                         </div>
                       </div>
-                      <button
-                        onClick={() => setAlertSettings((p) => ({ ...p, enabled: !p.enabled }))}
-                        className={`relative w-12 h-6 rounded-full transition-colors ${alertSettings.enabled ? "bg-primary" : "bg-border"}`}
-                      >
-                        <motion.span animate={{ x: alertSettings.enabled ? 26 : 2 }} transition={{ type: "spring", stiffness: 400, damping: 28 }}
-                          className="absolute top-1 w-4 h-4 bg-white rounded-full shadow-sm block" />
-                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <Button
+                          onClick={() => {
+                            setEditingAlert(null);
+                            setAlertModalOpen(true);
+                          }}
+                          disabled={alertCount >= 5}
+                          className="h-10 px-4 rounded-xl font-bold text-xs gap-1.5 shadow-sm shadow-primary/20"
+                        >
+                          <Plus className="w-4 h-4" />
+                          {t("alerts:createAlert")}
+                        </Button>
+                      </div>
                     </div>
-                    {alertSettings.enabled && (
-                      <div className="mt-4 flex items-center gap-2 text-xs text-primary bg-primary/6 rounded-xl px-4 py-2.5 border border-primary/15">
-                        <CircleDot className="w-3.5 h-3.5 animate-pulse flex-shrink-0" />
-                        Scanning for new jobs within <strong>{alertSettings.radius} miles</strong> of your location in real time.
+
+                    {alertCount >= 5 && (
+                      <div className="mt-3 px-3 py-2 bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 rounded-xl text-xs flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                        <span>{t("alerts:limitReached")}</span>
                       </div>
                     )}
                   </div>
 
-                  {/* Radius */}
-                  <div className="bg-white rounded-2xl border border-border/50 shadow-sm p-5">
-                    <h3 className="font-extrabold mb-1 flex items-center gap-2"><MapPin className="w-4 h-4 text-primary" /> Search Radius</h3>
-                    <p className="text-sm text-muted-foreground mb-4">Get notified for jobs within this distance from you</p>
-                    <div className="flex items-center gap-4 mb-3">
-                      <input type="range" min={1} max={50} step={1} value={alertSettings.radius}
-                        onChange={(e) => setAlertSettings((p) => ({ ...p, radius: Number(e.target.value) }))}
-                        className="flex-1 h-2 rounded-full accent-primary cursor-pointer"
-                      />
-                      <div className="w-20 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
-                        <span className="font-extrabold text-primary text-sm">{alertSettings.radius} mi</span>
-                      </div>
-                    </div>
-                    <div className="flex justify-between text-xs text-muted-foreground px-0.5">
-                      {[1, 5, 10, 25, 50].map((v) => (
-                        <button key={v} onClick={() => setAlertSettings((p) => ({ ...p, radius: v }))}
-                          className={`px-2 py-1 rounded-full transition-all ${alertSettings.radius === v ? "bg-primary text-white font-bold" : "hover:bg-secondary"}`}
-                        >
-                          {v} mi
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Job types */}
-                  <div className="bg-white rounded-2xl border border-border/50 shadow-sm p-5">
-                    <h3 className="font-extrabold mb-1 flex items-center gap-2"><Briefcase className="w-4 h-4 text-primary" /> Job Types</h3>
-                    <p className="text-sm text-muted-foreground mb-4">Only alert me for these job types</p>
-                    <div className="flex flex-wrap gap-2">
-                      {["full-time", "part-time", "contract", "freelance"].map((t) => {
-                        const on = alertSettings.jobTypes.includes(t);
-                        return (
-                          <button key={t} onClick={() => toggleJobType(t)}
-                            className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${on ? "bg-primary text-white border-primary shadow-sm" : "bg-white border-border/60 text-muted-foreground hover:border-primary/40"}`}
-                          >
-                            {on && <CheckCircle2 className="w-3.5 h-3.5 inline mr-1.5" />}
-                            {TYPE_LABELS[t]}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Keywords */}
-                  <div className="bg-white rounded-2xl border border-border/50 shadow-sm p-5">
-                    <h3 className="font-extrabold mb-1 flex items-center gap-2"><Search className="w-4 h-4 text-primary" /> Keywords</h3>
-                    <p className="text-sm text-muted-foreground mb-3">Alert me when job titles or skills match these keywords</p>
-                    <Input value={alertSettings.keywords} onChange={(e) => setAlertSettings((p) => ({ ...p, keywords: e.target.value }))}
-                      placeholder="e.g. React, TypeScript, Frontend…" className="bg-secondary/30 border-border/60" />
-                    <div className="flex flex-wrap gap-1.5 mt-2.5">
-                      {alertSettings.keywords.split(",").map((k) => k.trim()).filter(Boolean).map((k) => (
-                        <span key={k} className="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold">{k}</span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Notification delivery */}
-                  <div className="bg-white rounded-2xl border border-border/50 shadow-sm p-5">
-                    <h3 className="font-extrabold mb-1 flex items-center gap-2"><Bell className="w-4 h-4 text-primary" /> Notification Delivery</h3>
-                    <p className="text-sm text-muted-foreground mb-4">Choose how you want to receive job alerts</p>
-                    <div className="space-y-3">
-                      {[
-                        { key: "emailAlerts" as const, icon: Mail, label: "Email Alerts", sub: "Get a digest of new jobs near you" },
-                        { key: "pushAlerts" as const, icon: Smartphone, label: "In-App Alerts", sub: "Live toast notifications while browsing" },
-                      ].map(({ key, icon: Icon, label, sub }) => (
-                        <div key={key} className="flex items-center justify-between py-2">
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-xl bg-secondary flex items-center justify-center text-muted-foreground"><Icon className="w-4 h-4" /></div>
-                            <div><p className="text-sm font-semibold">{label}</p><p className="text-xs text-muted-foreground">{sub}</p></div>
-                          </div>
-                          <button onClick={() => setAlertSettings((p) => ({ ...p, [key]: !p[key] }))}
-                            className={`relative w-10 h-5 rounded-full transition-colors ${alertSettings[key] ? "bg-primary" : "bg-border"}`}
-                          >
-                            <motion.span animate={{ x: alertSettings[key] ? 21 : 2 }} transition={{ type: "spring", stiffness: 400, damping: 28 }}
-                              className="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm block" />
-                          </button>
+                  {/* Alerts List */}
+                  {alertsLoading ? (
+                    <div className="space-y-4">
+                      {[1, 2].map((i) => (
+                        <div key={i} className="bg-white rounded-2xl border border-border/50 p-5 animate-pulse space-y-3">
+                          <div className="h-5 bg-secondary rounded w-1/3" />
+                          <div className="h-4 bg-secondary rounded w-1/2" />
+                          <div className="h-8 bg-secondary rounded w-3/4" />
                         </div>
                       ))}
                     </div>
-                  </div>
-
-                  <Button onClick={saveAlerts} className="w-full h-11 rounded-xl font-bold gap-2 shadow-sm shadow-primary/20">
-                    {alertSaved ? <><CheckCircle2 className="w-4 h-4" /> Saved!</> : <><Zap className="w-4 h-4" /> Save Alert Preferences</>}
-                  </Button>
-                </div>
-
-                {/* Right: Recent alerts feed */}
-                <div>
-                  <div className="bg-white rounded-2xl border border-border/50 shadow-sm overflow-hidden">
-                    <div className="flex items-center justify-between px-5 py-4 border-b border-border/50">
-                      <div>
-                        <h3 className="font-extrabold">Recent Alerts</h3>
-                        <p className="text-xs text-muted-foreground mt-0.5">{unreadCount} unread</p>
+                  ) : alerts.length === 0 ? (
+                    /* Empty State */
+                    <div className="bg-white rounded-2xl border border-dashed border-border/70 p-10 text-center shadow-sm">
+                      <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-4">
+                        <Radar className="w-8 h-8 opacity-80" />
                       </div>
-                      {unreadCount > 0 && <button onClick={markAllRead} className="text-xs text-primary font-semibold hover:text-primary/80 transition-colors">Mark all read</button>}
+                      <h3 className="font-extrabold text-base text-foreground mb-1">{t("alerts:noAlerts")}</h3>
+                      <p className="text-xs text-muted-foreground max-w-md mx-auto mb-6">
+                        {t("alerts:noAlertsDesc")}
+                      </p>
+                      <Button
+                        onClick={() => {
+                          setEditingAlert(null);
+                          setAlertModalOpen(true);
+                        }}
+                        className="rounded-xl font-bold text-xs gap-1.5 shadow-sm shadow-primary/20"
+                      >
+                        <Plus className="w-4 h-4" />
+                        {t("alerts:createFirstAlert")}
+                      </Button>
                     </div>
-                    <div className="divide-y divide-border/40 max-h-[640px] overflow-y-auto">
-                      {notifications.map((n) => (
-                        <motion.button key={n.id} layout onClick={() => markRead(n.id)}
-                          className={`w-full text-left px-5 py-4 flex items-start gap-3 hover:bg-secondary/40 transition-colors ${!n.read ? "bg-primary/4" : ""}`}
+                  ) : (
+                    <div className="space-y-4">
+                      {alerts.map((al) => (
+                        <div
+                          key={al._id}
+                          className={`bg-white rounded-2xl border transition-all p-5 shadow-sm relative overflow-hidden ${
+                            al.isEnabled ? "border-border/60 hover:border-primary/40" : "border-border/40 opacity-75 bg-secondary/10"
+                          }`}
                         >
-                          <div className={`w-10 h-10 rounded-xl ${n.logoColor ?? "bg-secondary"} flex items-center justify-center text-white text-xs font-extrabold flex-shrink-0`}>{n.logo ?? "?"}</div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-1.5 mb-0.5">
-                              {notifIcon(n.type)}
-                              <p className="text-xs font-bold truncate">{n.title}</p>
-                              {!n.read && <span className="w-2 h-2 rounded-full bg-primary flex-shrink-0 ml-auto" />}
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="space-y-1.5 flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h4 className="font-extrabold text-base text-foreground truncate">{al.title}</h4>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${al.isEnabled ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/20" : "bg-muted text-muted-foreground"}`}>
+                                  {al.isEnabled ? t("alerts:active") : t("alerts:paused")}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
+                                <span className="flex items-center gap-1 font-medium text-foreground">
+                                  <MapPin className="w-3.5 h-3.5 text-primary" />
+                                  {al.locationName}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-secondary text-[11px] font-semibold text-foreground">
+                                  {al.radiusKm} {t("common:km")}
+                                </span>
+                                {al.minSalaryMonthly && al.minSalaryMonthly > 0 ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold border border-emerald-200">
+                                    Min ₹{al.minSalaryMonthly.toLocaleString("en-IN")}/mo
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full bg-secondary text-[11px] font-medium text-muted-foreground">
+                                    {t("alerts:anySalary")}
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                            <p className="text-xs text-muted-foreground leading-snug">{n.body}</p>
-                            <div className="flex items-center gap-3 mt-1.5">
-                              {n.distance && <span className="text-[10px] text-primary font-semibold flex items-center gap-0.5"><MapPin className="w-2.5 h-2.5" />{n.distance}</span>}
-                              <span className="text-[10px] text-muted-foreground">{n.time}</span>
+
+                            {/* Active Toggle Switch */}
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              <button
+                                type="button"
+                                title={al.isEnabled ? "Pause Alert" : "Enable Alert"}
+                                onClick={() => toggleAlertEnabled(al)}
+                                className={`relative w-11 h-6 rounded-full transition-colors ${
+                                  al.isEnabled ? "bg-primary" : "bg-border"
+                                }`}
+                              >
+                                <motion.span
+                                  animate={{ x: al.isEnabled ? 22 : 2 }}
+                                  transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                                  className="absolute top-1 w-4 h-4 bg-white rounded-full shadow-sm block"
+                                />
+                              </button>
                             </div>
                           </div>
-                        </motion.button>
+
+                          {/* Filter Tags */}
+                          <div className="mt-3 pt-3 border-t border-border/40 flex flex-wrap items-center gap-1.5">
+                            {al.categories.length === 0 ? (
+                              <span className="px-2 py-0.5 rounded-lg bg-secondary/60 text-[10px] font-medium text-muted-foreground">
+                                All Categories
+                              </span>
+                            ) : (
+                              al.categories.map((c) => (
+                                <span key={c} className="px-2 py-0.5 rounded-lg bg-primary/10 text-primary text-[10px] font-semibold">
+                                  {c}
+                                </span>
+                              ))
+                            )}
+
+                            {al.jobTypes.length === 0 ? (
+                              <span className="px-2 py-0.5 rounded-lg bg-secondary/60 text-[10px] font-medium text-muted-foreground">
+                                All Job Types
+                              </span>
+                            ) : (
+                              al.jobTypes.map((t) => (
+                                <span key={t} className="px-2 py-0.5 rounded-lg bg-secondary text-[10px] font-semibold text-foreground">
+                                  {t}
+                                </span>
+                              ))
+                            )}
+
+                            {/* Actions Right */}
+                            <div className="ml-auto flex items-center gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingAlert(al);
+                                  setAlertModalOpen(true);
+                                }}
+                                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 mr-1" />
+                                Edit
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setDeleteConfirmId(al._id)}
+                                className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 mr-1" />
+                                Delete
+                              </Button>
+                            </div>
+                          </div>
+
+                          {/* Delete Confirmation Overlay */}
+                          {deleteConfirmId === al._id && (
+                            <motion.div
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: 1 }}
+                              className="absolute inset-0 bg-background/95 backdrop-blur-sm p-4 flex flex-col justify-center items-center gap-3 z-10"
+                            >
+                              <p className="text-xs font-bold text-foreground text-center">
+                                Are you sure you want to delete "{al.title}"?
+                              </p>
+                              <div className="flex gap-2">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setDeleteConfirmId(null)}
+                                  className="h-8 text-xs"
+                                >
+                                  Cancel
+                                </Button>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  disabled={deletingId === al._id}
+                                  onClick={() => handleDeleteAlert(al._id)}
+                                  className="h-8 text-xs font-bold gap-1"
+                                >
+                                  {deletingId === al._id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                  Confirm Delete
+                                </Button>
+                              </div>
+                            </motion.div>
+                          )}
+                        </div>
                       ))}
-                      {notifications.length === 0 && (
+                    </div>
+                  )}
+                </div>
+
+                {/* Right: Real-Time Matched Alerts Feed */}
+                <div>
+                  <div className="bg-white rounded-2xl border border-border/50 shadow-sm overflow-hidden sticky top-6">
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-border/50 bg-secondary/10">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <BellRing className="w-4 h-4 text-primary" />
+                          <h3 className="font-extrabold text-sm text-foreground">Matched Job Alerts</h3>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          {notifications.filter((n) => n.type === "job_alert" && !n.read).length} new matches
+                        </p>
+                      </div>
+                      {unreadCount > 0 && (
+                        <button
+                          onClick={markAllRead}
+                          className="text-xs text-primary font-semibold hover:text-primary/80 transition-colors"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="divide-y divide-border/40 max-h-[640px] overflow-y-auto">
+                      {notifications
+                        .filter((n) => n.type === "job_alert" || n.metadata?.jobId)
+                        .map((n) => (
+                          <motion.button
+                            key={n._id}
+                            layout
+                            onClick={() => markRead(n._id, n.link || (n.metadata?.jobId ? `/jobs/${n.metadata.jobId}` : undefined))}
+                            className={`w-full text-left px-5 py-4 flex items-start gap-3 hover:bg-secondary/40 transition-colors ${
+                              !n.read ? "bg-primary/5" : ""
+                            }`}
+                          >
+                            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary text-xs font-extrabold flex-shrink-0">
+                              <Radar className="w-5 h-5 text-primary" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-1.5 mb-0.5">
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-primary/15 text-primary">
+                                  ALERT
+                                </span>
+                                <p className="text-xs font-bold truncate text-foreground">{n.title}</p>
+                                {!n.read && <span className="w-2 h-2 rounded-full bg-primary flex-shrink-0 ml-auto" />}
+                              </div>
+                              <p className="text-xs text-muted-foreground leading-snug line-clamp-2">{n.message}</p>
+                              <div className="flex items-center justify-between gap-2 mt-2">
+                                <span className="text-[10px] text-muted-foreground">
+                                  {new Date(n.createdAt).toLocaleDateString()}
+                                </span>
+                                <span className="text-[10px] text-primary font-semibold flex items-center gap-0.5">
+                                  View Job <ChevronRight className="w-3 h-3" />
+                                </span>
+                              </div>
+                            </div>
+                          </motion.button>
+                        ))}
+
+                      {notifications.filter((n) => n.type === "job_alert" || n.metadata?.jobId).length === 0 && (
                         <div className="py-16 text-center text-muted-foreground">
                           <BellOff className="w-10 h-10 mx-auto mb-3 opacity-20" />
-                          <p className="font-semibold text-sm">No alerts yet</p>
-                          <p className="text-xs mt-1">Enable alerts above to start receiving job notifications</p>
+                          <p className="font-semibold text-sm">No matched alerts yet</p>
+                          <p className="text-xs mt-1 max-w-[220px] mx-auto">
+                            When jobs matching your active alert rules are published, they'll appear here immediately.
+                          </p>
                         </div>
                       )}
                     </div>
                   </div>
                 </div>
+
               </div>
+
+              {/* Job Alert Modal (Create / Edit) */}
+              <JobAlertModal
+                open={alertModalOpen}
+                onOpenChange={setAlertModalOpen}
+                alert={editingAlert}
+                alertCount={alertCount}
+                maxAlerts={5}
+                onSaved={handleAlertSaved}
+              />
             </motion.div>
           )}
         </AnimatePresence>

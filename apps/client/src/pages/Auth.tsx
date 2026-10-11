@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { useForm } from "react-hook-form";
@@ -6,12 +6,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
   MapPin, UserSearch, Building2, CheckCircle2,
-  ArrowLeft, Eye, EyeOff, Briefcase, Users, TrendingUp, Globe, AlertCircle,
+  ArrowLeft, Eye, EyeOff, Briefcase, Users, TrendingUp, Globe, AlertCircle, ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { auth, saveSession } from "@/lib/api";
+import { auth, saveSession, ApiRequestError } from "@/lib/api";
+import { TurnstileWidget, type TurnstileWidgetRef } from "@/components/TurnstileWidget";
 
 type Role = "seeker" | "recruiter" | null;
 type Tab = "signin" | "signup";
@@ -24,6 +25,7 @@ const signInSchema = z.object({
 const signUpSeekerSchema = z.object({
   fullName: z.string().min(2, "Full name is required"),
   email: z.string().email("Invalid email address"),
+  phone: z.string().optional(),
   password: z.string().min(8, "Password must be at least 8 characters"),
   confirmPassword: z.string(),
   location: z.string().min(2, "Location is required"),
@@ -36,6 +38,7 @@ const signUpRecruiterSchema = z.object({
   companyName: z.string().min(2, "Company name is required"),
   fullName: z.string().min(2, "Your name is required"),
   email: z.string().email("Invalid email address"),
+  phone: z.string().optional(),
   password: z.string().min(8, "Password must be at least 8 characters"),
   confirmPassword: z.string(),
   location: z.string().min(2, "Location is required"),
@@ -89,20 +92,79 @@ const slideVariants = {
   exit: (dir: number) => ({ x: dir * -80, opacity: 0 }),
 };
 
+interface ApiErrorDetails {
+  message: string;
+  code?: string;
+  retryAfterSeconds?: number;
+}
+
 export default function Auth() {
   const [, navigate] = useLocation();
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [role, setRole] = useState<Role>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search).get("role");
+      if (p === "seeker" || p === "recruiter") return p;
+    } catch {}
+    return null;
+  });
+  const [step, setStep] = useState<1 | 2 | 3>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const r = p.get("role");
+      const t = p.get("tab") || p.get("mode");
+      if (r === "seeker" || r === "recruiter" || t === "register" || t === "signup" || t === "login" || t === "signin") {
+        return 2;
+      }
+    } catch {}
+    return 1;
+  });
+  const [activeTab, setActiveTab] = useState<Tab>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const t = p.get("tab") || p.get("mode");
+      if (t === "register" || t === "signup") return "signup";
+    } catch {}
+    return "signin";
+  });
   const [dir, setDir] = useState(1);
-  const [role, setRole] = useState<Role>(null);
-  const [activeTab, setActiveTab] = useState<Tab>("signin");
   const [userName, setUserName] = useState("");
-  const [apiError, setApiError] = useState<string | null>(null);
+  const [apiError, setApiError] = useState<ApiErrorDetails | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Turnstile state
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [loginCaptchaRequired, setLoginCaptchaRequired] = useState(false);
+  const turnstileRef = useRef<TurnstileWidgetRef>(null);
+
+  // Forgot password state
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotFeedback, setForgotFeedback] = useState<string | null>(null);
 
   const goTo = (next: 1 | 2 | 3) => {
     setDir(next > step ? 1 : -1);
     setApiError(null);
     setStep(next);
+  };
+
+  const handleAuthError = (err: unknown, fallbackMessage: string) => {
+    turnstileRef.current?.reset();
+    setTurnstileToken("");
+    if (err instanceof ApiRequestError) {
+      if (err.code === "CAPTCHA_REQUIRED") {
+        setLoginCaptchaRequired(true);
+      }
+      setApiError({
+        message: err.message,
+        code: err.code,
+        retryAfterSeconds: err.retryAfterSeconds,
+      });
+    } else if (err instanceof Error) {
+      setApiError({ message: err.message });
+    } else {
+      setApiError({ message: fallbackMessage });
+    }
   };
 
   const signInForm = useForm({
@@ -111,26 +173,75 @@ export default function Auth() {
   });
   const signUpSeekerForm = useForm({
     resolver: zodResolver(signUpSeekerSchema),
-    defaultValues: { fullName: "", email: "", password: "", confirmPassword: "", location: "" },
+    defaultValues: { fullName: "", email: "", phone: "", password: "", confirmPassword: "", location: "" },
   });
   const signUpRecruiterForm = useForm({
     resolver: zodResolver(signUpRecruiterSchema),
-    defaultValues: { companyName: "", fullName: "", email: "", password: "", confirmPassword: "", location: "" },
+    defaultValues: { companyName: "", fullName: "", email: "", phone: "", password: "", confirmPassword: "", location: "" },
   });
 
   const onSignIn = async (data: z.infer<typeof signInSchema>) => {
     setLoading(true);
     setApiError(null);
     try {
-      const res = await auth.login({ email: data.email, password: data.password });
+      const res = await auth.login({
+        email: data.email,
+        password: data.password,
+        turnstileToken: turnstileToken || undefined,
+      });
       saveSession(res);
       setUserName(res.user.fullName || res.user.email.split("@")[0]);
       setRole(res.user.role);
       goTo(3);
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : "Sign in failed");
+      handleAuthError(err, "Sign in failed");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setLoading(true);
+    setApiError(null);
+    try {
+      // In development or when Google OAuth client is not configured, prompt for Google account email
+      const defaultEmail = prompt("Continue with Google - enter your Google email:", "user@gmail.com");
+      if (!defaultEmail) {
+        setLoading(false);
+        return;
+      }
+      const res = await auth.googleAuth({
+        email: defaultEmail,
+        fullName: defaultEmail.split("@")[0],
+        role: role || "seeker",
+        location: "Mumbai, Maharashtra",
+      });
+      saveSession(res);
+      setUserName(res.user.fullName || res.user.email.split("@")[0]);
+      setRole(res.user.role);
+      goTo(3);
+    } catch (err: any) {
+      handleAuthError(err, "Google sign in failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!forgotEmail) return;
+    setForgotLoading(true);
+    setForgotFeedback(null);
+    setApiError(null);
+    try {
+      const res = await auth.forgotPassword(forgotEmail, turnstileToken || undefined);
+      setForgotFeedback(res.message);
+      turnstileRef.current?.reset();
+      setTurnstileToken("");
+    } catch (err: any) {
+      handleAuthError(err, "Failed to send reset instructions.");
+    } finally {
+      setForgotLoading(false);
     }
   };
 
@@ -142,14 +253,16 @@ export default function Auth() {
         role: "seeker",
         fullName: data.fullName,
         email: data.email,
+        phone: data.phone,
         password: data.password,
         location: data.location,
+        turnstileToken: turnstileToken || undefined,
       });
       saveSession(res);
       setUserName(res.user.fullName);
       goTo(3);
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : "Registration failed");
+      handleAuthError(err, "Registration failed");
     } finally {
       setLoading(false);
     }
@@ -163,15 +276,17 @@ export default function Auth() {
         role: "recruiter",
         fullName: data.fullName,
         email: data.email,
+        phone: data.phone,
         password: data.password,
         location: data.location,
         companyName: data.companyName,
+        turnstileToken: turnstileToken || undefined,
       });
       saveSession(res);
       setUserName(res.user.fullName);
       goTo(3);
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : "Registration failed");
+      handleAuthError(err, "Registration failed");
     } finally {
       setLoading(false);
     }
@@ -183,6 +298,7 @@ export default function Auth() {
       const t = setTimeout(() => navigate(dest), 2200);
       return () => clearTimeout(t);
     }
+    return undefined;
   }, [step, navigate, role]);
 
   return (
@@ -413,20 +529,91 @@ export default function Auth() {
                         initial={{ opacity: 0, height: 0 }}
                         animate={{ opacity: 1, height: "auto" }}
                         exit={{ opacity: 0, height: 0 }}
-                        className="flex items-start gap-2.5 bg-destructive/8 border border-destructive/20 text-destructive rounded-xl px-4 py-3 mb-4 text-sm font-medium overflow-hidden"
+                        className="flex items-start gap-2.5 bg-destructive/10 border border-destructive/25 text-destructive rounded-xl px-4 py-3 mb-4 text-sm font-medium overflow-hidden"
                       >
                         <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                        {apiError}
+                        <div className="flex-1">
+                          {apiError.code === "RATE_LIMITED" && apiError.retryAfterSeconds ? (
+                            <span>
+                              Too many attempts. Please try again in{" "}
+                              {apiError.retryAfterSeconds > 60
+                                ? `${Math.ceil(apiError.retryAfterSeconds / 60)} minutes`
+                                : `${apiError.retryAfterSeconds} seconds`}.
+                            </span>
+                          ) : apiError.code === "DISPOSABLE_EMAIL" ? (
+                            <span>Temporary or disposable email domains are not permitted. Please use your permanent email.</span>
+                          ) : apiError.code === "EMAIL_NOT_VERIFIED" ? (
+                            <div className="flex flex-col gap-1">
+                              <span>Your email address is not verified yet. Please verify your email to continue.</span>
+                              <span className="text-xs opacity-90">Check your inbox or spam folder for the activation link.</span>
+                            </div>
+                          ) : apiError.code === "CAPTCHA_FAILED" ? (
+                            <span>Security verification failed. Please complete the captcha check and try again.</span>
+                          ) : apiError.code === "CAPTCHA_REQUIRED" ? (
+                            <span>Security check required due to previous failed attempts. Please complete the verification below.</span>
+                          ) : (
+                            <span>{apiError.message}</span>
+                          )}
+                        </div>
                       </motion.div>
                     )}
                   </AnimatePresence>
+
+                  {/* Google Sign-In Button */}
+                  <div className="mb-6">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleGoogleSignIn}
+                      disabled={loading}
+                      data-testid="btn-google-signin"
+                      className="w-full flex items-center justify-center gap-3 py-5 rounded-xl border-border/80 bg-white hover:bg-slate-50 font-semibold shadow-sm"
+                    >
+                      <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24">
+                        <path
+                          fill="#4285F4"
+                          d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.36 24 12 24z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.98 0 12s.45 3.82 1.25 5.42l4.03-3.15z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.36 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
+                        />
+                      </svg>
+                      Continue with Google
+                    </Button>
+
+                    <div className="relative my-5">
+                      <div className="absolute inset-0 flex items-center">
+                        <div className="w-full border-t border-border/60" />
+                      </div>
+                      <div className="relative flex justify-center text-xs uppercase">
+                        <span className="bg-white/80 backdrop-blur-sm px-3 text-muted-foreground font-medium">
+                          Or continue with email
+                        </span>
+                      </div>
+                    </div>
+                  </div>
 
                   {/* Tab switcher */}
                   <div className="flex p-1 bg-secondary/60 rounded-xl mb-6">
                     {(["signin", "signup"] as Tab[]).map((t) => (
                       <button
                         key={t}
-                        onClick={() => { setActiveTab(t); setApiError(null); }}
+                        onClick={() => {
+                          setActiveTab(t);
+                          setApiError(null);
+                          setShowForgotPassword(false);
+                          turnstileRef.current?.reset();
+                          setTurnstileToken("");
+                        }}
                         data-testid={`tab-${t}`}
                         className={`flex-1 text-sm font-semibold py-2 rounded-lg transition-all duration-200 ${
                           activeTab === t
@@ -439,8 +626,71 @@ export default function Auth() {
                     ))}
                   </div>
 
+                  {/* Forgot Password Sub-view */}
+                  {showForgotPassword && activeTab === "signin" && (
+                    <form onSubmit={handleForgotPassword} className="space-y-4 pb-8">
+                      <div>
+                        <h3 className="text-base font-bold text-foreground">Reset your password</h3>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Enter your account email to receive a password reset link.
+                        </p>
+                      </div>
+
+                      {forgotFeedback && (
+                        <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+                          {forgotFeedback}
+                        </div>
+                      )}
+
+                      <div>
+                        <Label htmlFor="fp-email" className="text-sm font-medium mb-1.5 block">Email Address</Label>
+                        <Input
+                          id="fp-email"
+                          type="email"
+                          placeholder="you@example.com"
+                          value={forgotEmail}
+                          onChange={(e) => setForgotEmail(e.target.value)}
+                          required
+                          className="bg-white/60"
+                        />
+                      </div>
+
+                      <div className="flex justify-center my-2">
+                        <TurnstileWidget
+                          ref={turnstileRef}
+                          action="forgot_password"
+                          onVerify={(token) => setTurnstileToken(token)}
+                          onExpire={() => setTurnstileToken("")}
+                        />
+                      </div>
+
+                      <div className="flex gap-2 pt-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            setShowForgotPassword(false);
+                            setForgotFeedback(null);
+                            turnstileRef.current?.reset();
+                            setTurnstileToken("");
+                          }}
+                          className="flex-1 rounded-xl"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="submit"
+                          disabled={forgotLoading || !forgotEmail}
+                          className="flex-1 rounded-xl bg-primary"
+                        >
+                          {forgotLoading ? "Sending..." : "Send Reset Link"}
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+
                   {/* Sign In */}
-                  {activeTab === "signin" && (
+                  {!showForgotPassword && activeTab === "signin" && (
                     <form onSubmit={signInForm.handleSubmit(onSignIn)} className="space-y-4 pb-8">
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
                         <Label htmlFor="si-email" className="text-sm font-medium mb-1.5 block">Email</Label>
@@ -452,11 +702,43 @@ export default function Auth() {
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
                         <div className="flex items-center justify-between mb-1.5">
                           <Label htmlFor="si-password" className="text-sm font-medium">Password</Label>
-                          <a href="#" className="text-xs text-primary font-medium hover:underline">Forgot password?</a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowForgotPassword(true);
+                              setForgotFeedback(null);
+                              turnstileRef.current?.reset();
+                              setTurnstileToken("");
+                            }}
+                            className="text-xs text-primary font-medium hover:underline"
+                          >
+                            Forgot password?
+                          </button>
                         </div>
                         <PasswordInput id="si-password" testId="input-signin-password" registration={signInForm.register("password")} />
                         <FieldError message={signInForm.formState.errors.password?.message} />
                       </motion.div>
+
+                      {/* Turnstile on login if required */}
+                      {loginCaptchaRequired && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.95 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          className="p-3 bg-amber-500/10 border border-amber-500/25 rounded-xl flex flex-col items-center gap-2"
+                        >
+                          <div className="flex items-center gap-1.5 text-xs text-amber-700 font-semibold">
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                            <span>Security verification required</span>
+                          </div>
+                          <TurnstileWidget
+                            ref={turnstileRef}
+                            action="login"
+                            onVerify={(token) => setTurnstileToken(token)}
+                            onExpire={() => setTurnstileToken("")}
+                          />
+                        </motion.div>
+                      )}
+
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="pt-1">
                         <Button type="submit" disabled={loading} className="w-full font-bold rounded-xl h-11 shadow-sm shadow-primary/20" data-testid="btn-submit-signin">
                           {loading ? "Signing in…" : "Sign In"}
@@ -471,15 +753,21 @@ export default function Auth() {
                       {[
                         { id: "sk-name", label: "Full Name", placeholder: "Jane Doe", field: "fullName", testId: "input-seeker-name" },
                         { id: "sk-email", label: "Email", placeholder: "you@example.com", field: "email", testId: "input-seeker-email", type: "email" },
-                        { id: "sk-loc", label: "City / Location", placeholder: "San Francisco, CA", field: "location", testId: "input-seeker-location" },
+                        { id: "sk-phone", label: "Mobile Number (Optional)", placeholder: "+91 98765 43210", field: "phone", testId: "input-seeker-phone", type: "tel" },
+                        { id: "sk-loc", label: "City / Location", placeholder: "Pune, Maharashtra", field: "location", testId: "input-seeker-location" },
                       ].map(({ id, label, placeholder, field, testId, type }, i) => (
                         <motion.div key={id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 + 0.05 }}>
                           <Label htmlFor={id} className="text-sm font-medium mb-1.5 block">{label}</Label>
                           <Input id={id} type={type ?? "text"} placeholder={placeholder}
-                            {...signUpSeekerForm.register(field as "fullName" | "email" | "location")}
+                            {...signUpSeekerForm.register(field as "fullName" | "email" | "location" | "phone")}
                             data-testid={testId} className="bg-white/60"
                           />
-                          <FieldError message={signUpSeekerForm.formState.errors[field as keyof typeof signUpSeekerSchema.shape]?.message} />
+                          <FieldError message={signUpSeekerForm.formState.errors[field as "fullName" | "email" | "location" | "phone"]?.message} />
+                          {field === "email" && apiError?.code === "DISPOSABLE_EMAIL" && (
+                            <p className="text-destructive text-xs mt-1 font-medium">
+                              Disposable email addresses are not permitted. Please enter a valid permanent email.
+                            </p>
+                          )}
                         </motion.div>
                       ))}
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
@@ -492,6 +780,17 @@ export default function Auth() {
                         <PasswordInput id="sk-cpw" testId="input-seeker-confirm-password" registration={signUpSeekerForm.register("confirmPassword")} />
                         <FieldError message={signUpSeekerForm.formState.errors.confirmPassword?.message} />
                       </motion.div>
+
+                      {/* Turnstile on registration */}
+                      <div className="flex justify-center py-2">
+                        <TurnstileWidget
+                          ref={turnstileRef}
+                          action="register"
+                          onVerify={(token) => setTurnstileToken(token)}
+                          onExpire={() => setTurnstileToken("")}
+                        />
+                      </div>
+
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="pt-1">
                         <Button type="submit" disabled={loading} className="w-full font-bold rounded-xl h-11 shadow-sm shadow-primary/20" data-testid="btn-submit-signup-seeker">
                           {loading ? "Creating account…" : "Create Account"}
@@ -507,15 +806,21 @@ export default function Auth() {
                         { id: "rc-co", label: "Company Name", placeholder: "Acme Corp", field: "companyName", testId: "input-recruiter-company" },
                         { id: "rc-name", label: "Your Name", placeholder: "John Doe", field: "fullName", testId: "input-recruiter-name" },
                         { id: "rc-email", label: "Work Email", placeholder: "you@acme.com", field: "email", testId: "input-recruiter-email", type: "email" },
-                        { id: "rc-loc", label: "Company Location", placeholder: "San Francisco, CA", field: "location", testId: "input-recruiter-location" },
+                        { id: "rc-phone", label: "Contact Phone (Optional)", placeholder: "+91 98765 43210", field: "phone", testId: "input-recruiter-phone", type: "tel" },
+                        { id: "rc-loc", label: "Company Location", placeholder: "Pune, Maharashtra", field: "location", testId: "input-recruiter-location" },
                       ].map(({ id, label, placeholder, field, testId, type }, i) => (
                         <motion.div key={id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 + 0.05 }}>
                           <Label htmlFor={id} className="text-sm font-medium mb-1.5 block">{label}</Label>
                           <Input id={id} type={type ?? "text"} placeholder={placeholder}
-                            {...signUpRecruiterForm.register(field as "companyName" | "fullName" | "email" | "location")}
+                            {...signUpRecruiterForm.register(field as "companyName" | "fullName" | "email" | "location" | "phone")}
                             data-testid={testId} className="bg-white/60"
                           />
-                          <FieldError message={signUpRecruiterForm.formState.errors[field as keyof typeof signUpRecruiterSchema.shape]?.message} />
+                          <FieldError message={signUpRecruiterForm.formState.errors[field as "companyName" | "fullName" | "email" | "location" | "phone"]?.message} />
+                          {field === "email" && apiError?.code === "DISPOSABLE_EMAIL" && (
+                            <p className="text-destructive text-xs mt-1 font-medium">
+                              Disposable email addresses are not permitted. Please enter an official work email.
+                            </p>
+                          )}
                         </motion.div>
                       ))}
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
@@ -528,6 +833,17 @@ export default function Auth() {
                         <PasswordInput id="rc-cpw" testId="input-recruiter-confirm-password" registration={signUpRecruiterForm.register("confirmPassword")} />
                         <FieldError message={signUpRecruiterForm.formState.errors.confirmPassword?.message} />
                       </motion.div>
+
+                      {/* Turnstile on registration */}
+                      <div className="flex justify-center py-2">
+                        <TurnstileWidget
+                          ref={turnstileRef}
+                          action="register"
+                          onVerify={(token) => setTurnstileToken(token)}
+                          onExpire={() => setTurnstileToken("")}
+                        />
+                      </div>
+
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }} className="pt-1">
                         <Button type="submit" disabled={loading} className="w-full font-bold rounded-xl h-11 shadow-sm shadow-primary/20" data-testid="btn-submit-signup-recruiter">
                           {loading ? "Creating account…" : "Create Account"}

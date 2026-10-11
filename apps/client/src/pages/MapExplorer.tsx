@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useLocation, useSearch, Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MapPin, Search, Briefcase, ArrowLeft, SlidersHorizontal,
-  Clock, DollarSign, ChevronRight, X,
-  Navigation2, Loader2, Users, Building2,
+  Clock, IndianRupee, ChevronRight, ChevronUp, ChevronDown, X,
+  Navigation2, Navigation, Loader2, Building2, Check, Share2, Compass,
+  ShieldCheck, Sparkles, AlertCircle, AlertTriangle, FileText,
 } from "lucide-react";
 import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
@@ -12,22 +13,29 @@ import "leaflet/dist/leaflet.css";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import { getUser } from "@/lib/api";
-import { jobsApi, type Job as ApiJob, type CategoryCount } from "@/api/jobs";
+import { jobsApi, type Job as ApiJob, type CategoryCount, formatJobSalary } from "@/api/jobs";
+import { applicationsApi } from "@/api/applications";
+import { geoApi } from "@/api/geo";
+import { useToast } from "@/hooks/use-toast";
+import { ClusteredJobMarkers } from "@/components/ClusteredJobMarkers";
+import { type ViewportBounds, formatBoundsParam } from "@/hooks/useViewportSearch";
+import { RoleSwitcherDropdown } from "@/components/RoleSwitcherDropdown";
+import { AreaSearchModal } from "@/components/AreaSearchModal";
+import { QuickApplyModal, type QuickApplyJob } from "@/components/QuickApplyModal";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { useTranslation } from "react-i18next";
+import { categoryLabel } from "@/lib/categories";
+import { formatDistanceMeters } from "@/lib/format";
+import {
+  getLastLocation,
+  saveLastLocation,
+  checkGeolocationPermission,
+  DEFAULT_FALLBACK_LOCATION,
+} from "@/lib/locationStorage";
 
 /* ─── Types ─────────────────────────────────────────────────── */
-type ClusterView = "jobs" | "seekers" | "both";
-
-interface SeekerPin {
-  _id: string;
-  fullName: string;
-  location: string;
-  jobTitle?: string;
-  skills?: string[];
-  geoLocation?: { type: string; coordinates: [number, number] };
-  distance?: number;
-}
-
 interface Job {
   id: string;
   title: string;
@@ -42,17 +50,21 @@ interface Job {
   lng: number;
   color: string;
   logo: string;
+  resumePolicy?: "none" | "optional" | "required";
 }
 
+type SnapPoint = "peek" | "half" | "full";
+
 /* ─── Radius → Zoom mapping ──────────────────────────────────── */
-const RADIUS_STEPS = [5, 10, 25, 50, 100];
+const RADIUS_STEPS = [1, 2, 5, 10, 25, 50];
+const DEFAULT_CENTER = { lat: 18.5204, lng: 73.8567 }; // Pune, Maharashtra, India
 
 function radiusToZoom(km: number): number {
+  if (km <= 2) return 14;
   if (km <= 5) return 13;
   if (km <= 10) return 12;
   if (km <= 25) return 11;
-  if (km <= 50) return 10;
-  return 9;
+  return 10;
 }
 
 /* ─── Deterministic category color ──────────────────────────── */
@@ -88,40 +100,61 @@ function timeAgo(iso: string): string {
   return `${Math.floor(days / 7)}w ago`;
 }
 
+function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
 function mapApiJob(j: ApiJob): Job {
   const coords = j.geoLocation?.coordinates;
   const lat = coords ? coords[1] : (j.latitude ?? 0);
   const lng = coords ? coords[0] : (j.longitude ?? 0);
-  const color = categoryColor(j.category || "General");
+  const color = categoryColor(j.category || "Other");
   return {
     id: j._id,
     title: j.title,
     company: j.company,
-    category: j.category || "General",
+    category: j.category || "Other",
     type: j.type,
-    salary: j.salary ?? "",
+    salary: formatJobSalary(j),
     distanceM: j.distance ?? 0,
-    skills: j.skills,
+    skills: j.skills ?? [],
     posted: timeAgo(j.createdAt),
     lat,
     lng,
     color,
     logo: categoryLogo(j.company),
+    resumePolicy: (j as any).resumePolicy ?? "none",
   };
 }
 
 /* ─── Map helpers ────────────────────────────────────────────── */
 const TYPE_COLORS: Record<string, string> = {
-  "full-time": "bg-green-100 text-green-700",
-  "part-time": "bg-blue-100 text-blue-700",
-  contract: "bg-orange-100 text-orange-700",
-  freelance: "bg-purple-100 text-purple-700",
+  "full-time": "bg-secondary text-secondary-foreground border border-border/70",
+  "part-time": "bg-secondary text-secondary-foreground border border-border/70",
+  contract: "bg-secondary text-secondary-foreground border border-border/70",
+  freelance: "bg-secondary text-secondary-foreground border border-border/70",
+  internship: "bg-secondary text-secondary-foreground border border-border/70",
+  "daily-wage": "bg-primary/15 text-primary border border-primary/25",
 };
+
 const TYPE_LABELS: Record<string, string> = {
+  "all": "All types",
   "full-time": "Full-time",
   "part-time": "Part-time",
   contract: "Contract",
   freelance: "Freelance",
+  internship: "Internship",
+  "daily-wage": "Daily Wage",
 };
 
 function makeJobIcon(color: string, selected: boolean) {
@@ -129,11 +162,15 @@ function makeJobIcon(color: string, selected: boolean) {
   const anchor = selected ? 22 : 18;
   return L.divIcon({
     className: "",
-    iconSize: [size, Math.round(size * 44 / 36)],
-    iconAnchor: [anchor, Math.round(size * 44 / 36)],
-    popupAnchor: [0, -Math.round(size * 44 / 36)],
+    iconSize: [size, Math.round((size * 44) / 36)],
+    iconAnchor: [anchor, Math.round((size * 44) / 36)],
+    popupAnchor: [0, -Math.round((size * 44) / 36)],
     html: `
-      <div style="width:${size}px;height:${Math.round(size * 44 / 36)}px;filter:drop-shadow(0 ${selected ? 6 : 4}px ${selected ? 12 : 8}px rgba(0,0,0,${selected ? 0.35 : 0.22}));transition:all 0.2s">
+      <div style="width:${size}px;height:${Math.round(
+      (size * 44) / 36
+    )}px;filter:drop-shadow(0 ${selected ? 6 : 4}px ${
+      selected ? 12 : 8
+    }px rgba(0,0,0,${selected ? 0.35 : 0.22}));transition:all 0.2s">
         <svg viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%">
           <path d="M18 0C8.059 0 0 8.059 0 18c0 12.255 16.2 24.98 17.135 25.708a1.5 1.5 0 001.73 0C19.8 42.98 36 30.255 36 18 36 8.059 27.941 0 18 0z" fill="${color}"/>
           <circle cx="18" cy="18" r="11" fill="white" opacity="0.95"/>
@@ -141,26 +178,6 @@ function makeJobIcon(color: string, selected: boolean) {
         </svg>
       </div>
     `,
-  });
-}
-
-function makeSeekerIcon(selected: boolean) {
-  const color = selected ? "#0f766e" : "#0d9488";
-  const size = selected ? 44 : 36;
-  const h = Math.round(size * 44 / 36);
-  return L.divIcon({
-    className: "",
-    iconSize: [size, h],
-    iconAnchor: [size / 2, h],
-    popupAnchor: [0, -h],
-    html: `<div style="width:${size}px;height:${h}px;filter:drop-shadow(0 ${selected ? 6 : 4}px ${selected ? 12 : 8}px rgba(0,0,0,${selected ? 0.35 : 0.22}));transition:all 0.2s">
-      <svg viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%">
-        <path d="M18 0C8.059 0 0 8.059 0 18c0 12.255 16.2 24.98 17.135 25.708a1.5 1.5 0 001.73 0C19.8 42.98 36 30.255 36 18 36 8.059 27.941 0 18 0z" fill="${color}"/>
-        <circle cx="18" cy="18" r="11" fill="white" opacity="0.95"/>
-        <circle cx="18" cy="15" r="4" fill="${color}"/>
-        <path d="M10 26c0-4.418 3.582-6 8-6s8 1.582 8 6" stroke="${color}" stroke-width="2.5" stroke-linecap="round"/>
-      </svg>
-    </div>`,
   });
 }
 
@@ -177,7 +194,7 @@ function FlyToJob({ lat, lng, trigger }: { lat: number; lng: number; trigger: nu
   const map = useMap();
   useEffect(() => {
     if (trigger > 0) map.flyTo([lat, lng], 15, { animate: true, duration: 0.8 });
-  }, [trigger]);
+  }, [trigger, lat, lng, map]);
   return null;
 }
 
@@ -185,8 +202,11 @@ function SetViewOnce({ lat, lng, zoom }: { lat: number; lng: number; zoom: numbe
   const map = useMap();
   const done = useRef(false);
   useEffect(() => {
-    if (!done.current) { done.current = true; map.setView([lat, lng], zoom); }
-  }, [lat, lng, zoom]);
+    if (!done.current) {
+      done.current = true;
+      map.setView([lat, lng], zoom);
+    }
+  }, [lat, lng, zoom, map]);
   return null;
 }
 
@@ -196,19 +216,91 @@ function FlyToRadius({ lat, lng, zoom, trigger }: { lat: number; lng: number; zo
     if (trigger > 0) {
       map.flyTo([lat, lng], zoom, { animate: true, duration: 1.0 });
     }
-  }, [trigger]);
+  }, [trigger, lat, lng, zoom, map]);
   return null;
 }
 
-/* ─── Geocode a location string via Nominatim (free, no key) ── */
+function MapReadyWatcher({ ready }: { ready: boolean }) {
+  const map = useMap();
+  useEffect(() => {
+    if (map) {
+      const container = map.getContainer();
+      if (ready) {
+        container.setAttribute("data-map-ready", "true");
+      }
+    }
+  }, [map, ready]);
+  return null;
+}
+
+function InvalidateMapSize({ trigger }: { trigger?: unknown }) {
+  const map = useMap();
+  useEffect(() => {
+    map.invalidateSize();
+    const t1 = setTimeout(() => map.invalidateSize(), 100);
+    const t2 = setTimeout(() => map.invalidateSize(), 300);
+    const t3 = setTimeout(() => map.invalidateSize(), 800);
+
+    const container = map.getContainer();
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && container) {
+      ro = new ResizeObserver(() => {
+        map.invalidateSize();
+      });
+      ro.observe(container);
+    }
+
+    const handleResize = () => map.invalidateSize();
+    window.addEventListener("resize", handleResize);
+
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [map, trigger]);
+  return null;
+}
+
+function MapEventsWatcher({
+  onCenterMoved,
+  onViewportChanged,
+}: {
+  onCenterMoved: (lat: number, lng: number) => void;
+  onViewportChanged: (bounds: ViewportBounds) => void;
+}) {
+  const map = useMap();
+  useEffect(() => {
+    const handleMove = () => {
+      const c = map.getCenter();
+      onCenterMoved(c.lat, c.lng);
+      const b = map.getBounds();
+      const sw = b.getSouthWest();
+      const ne = b.getNorthEast();
+      onViewportChanged({
+        swLat: sw.lat,
+        swLng: sw.lng,
+        neLat: ne.lat,
+        neLng: ne.lng,
+      });
+    };
+    map.on("moveend", handleMove);
+    return () => {
+      map.off("moveend", handleMove);
+    };
+  }, [map, onCenterMoved, onViewportChanged]);
+  return null;
+}
+
+/* ─── Geocode a location string via Server Proxy (MAP-007) ── */
 async function geocode(query: string): Promise<{ lat: number; lng: number; display: string } | null> {
   try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1`;
-    const res = await fetch(url, { headers: { "Accept-Language": "en" } });
-    const json = await res.json() as Array<{ lat: string; lon: string; display_name: string }>;
-    if (!json.length) return null;
-    const first = json[0]!;
-    return { lat: parseFloat(first.lat), lng: parseFloat(first.lon), display: first.display_name };
+    const res = await geoApi.search(query);
+    if (!res.results.length || !res.results[0]) return null;
+    const first = res.results[0];
+    return { lat: first.lat, lng: first.lng, display: first.displayName };
   } catch {
     return null;
   }
@@ -216,43 +308,141 @@ async function geocode(query: string): Promise<{ lat: number; lng: number; displ
 
 /* ─── Main page ──────────────────────────────────────────────── */
 export default function MapExplorer() {
+  const { t, i18n } = useTranslation(["map", "common", "categories", "jobs", "quickApply"]);
   const [, navigate] = useLocation();
   const searchStr = useSearch();
   const user = getUser();
+  const { toast } = useToast();
 
-  /* ── Parse URL params from home search bar ── */
+  /* ── Parse URL params from home search bar or share link (MAP-008) ── */
   const urlParams = new URLSearchParams(searchStr);
-  const qParam = urlParams.get("q") ?? "";
+  const qParam = urlParams.get("q") ?? urlParams.get("search") ?? "";
   const locationParam = urlParams.get("location") ?? "";
+  const latParam = urlParams.get("lat") ? parseFloat(urlParams.get("lat")!) : null;
+  const lngParam = urlParams.get("lng") ? parseFloat(urlParams.get("lng")!) : null;
+  const rParam = urlParams.get("r")
+    ? parseInt(urlParams.get("r")!, 10)
+    : urlParams.get("radius")
+    ? parseInt(urlParams.get("radius")!, 10)
+    : null;
+  const catParam = urlParams.get("cat") ?? urlParams.get("category") ?? "all";
+  const typeParam = urlParams.get("type") ?? "all";
+
+  const initialCenter =
+    latParam !== null && lngParam !== null && !isNaN(latParam) && !isNaN(lngParam)
+      ? { lat: latParam, lng: lngParam }
+      : null;
+  const initialRadius = rParam && !isNaN(rParam) && rParam > 0 ? [rParam] : [10];
+
+  // MAP-006: Restore remembered location if no explicit URL coordinates provided
+  const savedLocation = initialCenter || locationParam ? null : getLastLocation();
 
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
-  const [searchCenter, setSearchCenter] = useState<{ lat: number; lng: number } | null>(null);
-  const [geocodedLabel, setGeocodedLabel] = useState<string>("");
+  const [searchCenter, setSearchCenter] = useState<{ lat: number; lng: number } | null>(
+    initialCenter ?? (savedLocation ? { lat: savedLocation.lat, lng: savedLocation.lng } : null)
+  );
+  const [geocodedLabel, setGeocodedLabel] = useState<string>(
+    savedLocation ? savedLocation.label : ""
+  );
   const [geocoding, setGeocoding] = useState(false);
-  const [locating, setLocating] = useState(true);
+  const [locating, setLocating] = useState(false);
+  const [isPermissionDenied, setIsPermissionDenied] = useState(false);
+  const [areaModalOpen, setAreaModalOpen] = useState(false);
+  const [quickApplyJob, setQuickApplyJob] = useState<QuickApplyJob | null>(null);
   const [search, setSearch] = useState(qParam);
-  const [radius, setRadius] = useState([10]);
-  const [typeFilter, setTypeFilter] = useState("all");
-  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [radius, setRadius] = useState<number[]>(initialRadius);
+  const [typeFilter, setTypeFilter] = useState(typeParam);
+  const [categoryFilter, setCategoryFilter] = useState(catParam);
   const [selected, setSelected] = useState<string | null>(null);
   const [flyTrigger, setFlyTrigger] = useState(0);
-  const [flyTarget, setFlyTarget] = useState({ lat: 37.7749, lng: -122.4194 });
+  const [flyTarget, setFlyTarget] = useState(
+    initialCenter ?? (savedLocation ? { lat: savedLocation.lat, lng: savedLocation.lng } : DEFAULT_CENTER)
+  );
   const [radiusTrigger, setRadiusTrigger] = useState(0);
 
-  const [clusterView, setClusterView] = useState<ClusterView>("both");
-  const [seekers, setSeekers] = useState<SeekerPin[]>([]);
-  const [seekerLoading, setSeekerLoading] = useState(false);
+  // MAP-005: Viewport Search & Clustering State
+  const [searchMode, setSearchMode] = useState<"radius" | "viewport">("radius");
+  const [searchOnMove, setSearchOnMove] = useState(false);
+  const [currentBounds, setCurrentBounds] = useState<ViewportBounds | null>(null);
+  const [truncated, setTruncated] = useState(false);
+  const [pinnedJob, setPinnedJob] = useState<Job | null>(null);
+
+  const isProgrammaticMove = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Mobile layout state (MAP-004)
+  const [mobileSnap, setMobileSnap] = useState<SnapPoint>("peek");
+  const [isMobile, setIsMobile] = useState(false);
+  const [mapMovedCenter, setMapMovedCenter] = useState<{ lat: number; lng: number } | null>(null);
+  const [showSearchAreaBtn, setShowSearchAreaBtn] = useState(false);
 
   const [jobs, setJobs] = useState<Job[]>([]);
   const [categories, setCategories] = useState<CategoryCount[]>([]);
   const [totalJobs, setTotalJobs] = useState(0);
   const [loading, setLoading] = useState(false);
 
+  // Application tracker
+  const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
+  const [applyingId, setApplyingId] = useState<string | null>(null);
+
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const mobileCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  // Viewport resize watcher
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 768);
+    };
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  /* ── Touch drag handler for mobile bottom sheet (MAP-004) ── */
+  const touchStartY = useRef<number | null>(null);
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartY.current = e.touches[0].clientY;
+  };
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartY.current === null) return;
+    const deltaY = e.changedTouches[0].clientY - touchStartY.current;
+    touchStartY.current = null;
+    if (deltaY < -35) {
+      // Swiped up
+      setMobileSnap((prev) => (prev === "peek" ? "half" : "full"));
+    } else if (deltaY > 35) {
+      // Swiped down
+      setMobileSnap((prev) => (prev === "full" ? "half" : "peek"));
+    }
+  };
+
+  /* ── Fetch user's existing applications ── */
+  useEffect(() => {
+    const isSeeker =
+      user?.activeRole === "seeker" ||
+      user?.role === "seeker" ||
+      user?.roles?.includes("seeker");
+
+    if (isSeeker) {
+      applicationsApi
+        .getMyApplications()
+        .then((res) => {
+          const ids = new Set(
+            res.applications.map((a) =>
+              typeof a.jobId === "object" && a.jobId !== null ? a.jobId._id : a.jobId
+            )
+          );
+          setAppliedJobIds(ids);
+        })
+        .catch(() => {});
+    }
+  }, [user?.id]);
 
   /* ── Geocode location param from URL ── */
   useEffect(() => {
-    if (!locationParam) return;
+    if (!locationParam || initialCenter) return;
     setGeocoding(true);
     geocode(locationParam).then((result) => {
       setGeocoding(false);
@@ -263,72 +453,156 @@ export default function MapExplorer() {
         setFlyTrigger((n) => n + 1);
       }
     });
-  }, [locationParam]);
+  }, [locationParam, initialCenter]);
 
-  /* ── Geolocation (only if no location param) ── */
+  /* ── Geolocation (MAP-006: Non-intrusive permission check, no auto prompt on load) ── */
   useEffect(() => {
-    if (locationParam) { setLocating(false); return; }
-    if (!navigator.geolocation) { setLocating(false); return; }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserPos({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setLocating(false);
-      },
-      () => setLocating(false),
-      { timeout: 8000, maximumAge: 60000 }
-    );
-  }, []);
-
-  /* ── Effective center for queries: searched location > GPS > SF default ── */
-  const effectiveCenter = searchCenter ?? userPos ?? { lat: 37.7749, lng: -122.4194 };
-
-  /* ── Fetch nearby jobs from MongoDB ── */
-  const fetchNearby = useCallback(async (center: { lat: number; lng: number }, radiusKm: number) => {
-    setLoading(true);
-    try {
-      const res = await jobsApi.nearby({ latitude: center.lat, longitude: center.lng, radius: radiusKm * 1000 });
-      setJobs(res.jobs.map(mapApiJob));
-      setCategories(res.categories);
-      setTotalJobs(res.totalJobs);
-    } catch {
-      setJobs([]);
-      setCategories([]);
-      setTotalJobs(0);
-    } finally {
-      setLoading(false);
+    if (initialCenter || locationParam) {
+      setLocating(false);
+      return;
     }
-  }, []);
 
-  /* ── Trigger fetch when center or radius changes (after locating done) ── */
+    checkGeolocationPermission().then((perm) => {
+      if (perm === "granted" && navigator.geolocation) {
+        // Permission was previously granted by user; restore silently without prompt
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            setUserPos(coords);
+            saveLastLocation({
+              lat: coords.lat,
+              lng: coords.lng,
+              label: "Current GPS Location",
+              source: "gps",
+            });
+          },
+          () => {},
+          { timeout: 8000, maximumAge: 60000 }
+        );
+      } else if (perm === "denied") {
+        setIsPermissionDenied(true);
+      }
+    });
+  }, [locationParam, initialCenter]);
+
+  /* ── Effective center for queries: searched location > GPS > Pune default ── */
+  const effectiveCenter = searchCenter ?? userPos ?? DEFAULT_CENTER;
+
+  /* ── Fetch nearby jobs from MongoDB (Radius Search) ── */
+  const fetchNearby = useCallback(
+    async (
+      center: { lat: number; lng: number },
+      radiusKm: number,
+      cat?: string,
+      typ?: string
+    ) => {
+      setLoading(true);
+      try {
+        const res = await jobsApi.nearby({
+          lat: center.lat,
+          lng: center.lng,
+          radiusKm,
+          category: cat !== "all" ? cat : undefined,
+          type: typ !== "all" ? typ : undefined,
+        });
+        setJobs(res.jobs.map(mapApiJob));
+        setCategories(res.categories);
+        setTotalJobs(res.totalJobs);
+        setTruncated(Boolean(res.truncated));
+      } catch {
+        setJobs([]);
+        setCategories([]);
+        setTotalJobs(0);
+        setTruncated(false);
+      } finally {
+        setLoading(false);
+      }
+    },
+    []
+  );
+
+  /* ── Fetch viewport jobs from MongoDB (Viewport Bounding Box Search) ── */
+  const fetchViewportJobs = useCallback(
+    async (bounds: ViewportBounds, immediate = false) => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+
+      const doFetch = async () => {
+        if (abortControllerRef.current) {
+          abortControllerRef.current.abort();
+        }
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        const currentReqId = ++requestIdRef.current;
+
+        setLoading(true);
+        try {
+          const boundsParam = formatBoundsParam(bounds);
+          const res = await jobsApi.nearby(
+            {
+              bounds: boundsParam,
+              category: categoryFilter !== "all" ? categoryFilter : undefined,
+              type: typeFilter !== "all" ? typeFilter : undefined,
+              search: search.trim() ? search.trim() : undefined,
+            },
+            { signal: controller.signal }
+          );
+
+          if (currentReqId === requestIdRef.current) {
+            setJobs(res.jobs.map(mapApiJob));
+            setCategories(res.categories ?? []);
+            setTotalJobs(res.totalJobs);
+            setTruncated(Boolean(res.truncated));
+            setShowSearchAreaBtn(false);
+          }
+        } catch (err: unknown) {
+          if ((err as Error)?.name === "AbortError") return;
+          if (currentReqId === requestIdRef.current) {
+            setJobs([]);
+            setCategories([]);
+            setTotalJobs(0);
+            setTruncated(false);
+          }
+        } finally {
+          if (currentReqId === requestIdRef.current) {
+            setLoading(false);
+          }
+        }
+      };
+
+      if (immediate) {
+        await doFetch();
+      } else {
+        debounceTimerRef.current = setTimeout(doFetch, 300);
+      }
+    },
+    [categoryFilter, typeFilter, search]
+  );
+
+  /* ── Trigger fetch when center, radius or filters change ── */
   useEffect(() => {
     if (!locating && !geocoding) {
-      void fetchNearby(effectiveCenter, radius[0]);
+      if (searchMode === "viewport" && currentBounds) {
+        void fetchViewportJobs(currentBounds, true);
+      } else {
+        void fetchNearby(effectiveCenter, radius[0], categoryFilter, typeFilter);
+      }
     }
-  }, [locating, geocoding, searchCenter, userPos, radius[0]]);
-
-  /* ── Fetch nearby seekers ── */
-  const fetchNearbySeekers = useCallback(async (center: { lat: number; lng: number }, radiusKm: number) => {
-    setSeekerLoading(true);
-    try {
-      const base = (import.meta.env.BASE_URL as string).replace(/\/$/, "");
-      const res = await fetch(`${base}/api/users/nearby-seekers?latitude=${center.lat}&longitude=${center.lng}&radius=${radiusKm * 1000}`);
-      if (!res.ok) { setSeekers([]); return; }
-      const data = await res.json() as { seekers: SeekerPin[]; total: number };
-      setSeekers(data.seekers ?? []);
-    } catch {
-      setSeekers([]);
-    } finally {
-      setSeekerLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!locating && !geocoding && (clusterView === "seekers" || clusterView === "both")) {
-      void fetchNearbySeekers(effectiveCenter, radius[0]);
-    } else if (clusterView === "jobs") {
-      setSeekers([]);
-    }
-  }, [locating, geocoding, searchCenter, userPos, radius[0], clusterView]);
+  }, [
+    locating,
+    geocoding,
+    effectiveCenter.lat,
+    effectiveCenter.lng,
+    radius,
+    categoryFilter,
+    typeFilter,
+    searchMode,
+    currentBounds,
+    fetchNearby,
+    fetchViewportJobs,
+  ]);
 
   /* ── Trigger map zoom when radius changes ── */
   const prevRadius = useRef(radius[0]);
@@ -337,41 +611,193 @@ export default function MapExplorer() {
       prevRadius.current = radius[0];
       setRadiusTrigger((n) => n + 1);
     }
-  }, [radius[0]]);
+  }, [radius]);
 
   const mapCenter: [number, number] = [effectiveCenter.lat, effectiveCenter.lng];
   const currentZoom = radiusToZoom(radius[0]);
 
-  /* ── Filter displayed jobs (local search + type + category) ── */
+  /* ── Filter displayed jobs by title / skills / company ── */
   const filteredJobs = jobs.filter((j) => {
-    const q = search.toLowerCase();
-    const matchSearch = !search
-      || j.title.toLowerCase().includes(q)
-      || j.company.toLowerCase().includes(q)
-      || j.skills.some((s) => s.toLowerCase().includes(q));
-    const matchType = typeFilter === "all" || j.type === typeFilter;
-    const matchCat = categoryFilter === "all" || j.category === categoryFilter;
-    return matchSearch && matchType && matchCat;
+    const q = search.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      j.title.toLowerCase().includes(q) ||
+      j.company.toLowerCase().includes(q) ||
+      j.skills.some((s) => s.toLowerCase().includes(q))
+    );
   });
 
-  /* ── Select a job ── */
-  const selectJob = useCallback((job: Job) => {
+  /* ── Pinned selected job survives viewport searches ── */
+  const displayJobs: Job[] = useMemo<Job[]>(() => {
+    if (pinnedJob && selected === pinnedJob.id && !filteredJobs.some((j) => j.id === pinnedJob.id)) {
+      return [pinnedJob, ...filteredJobs];
+    }
+    return filteredJobs;
+  }, [filteredJobs, pinnedJob, selected]);
+
+  /* ── Map movement listener for Viewport & "Search this area" ── */
+  const handleMapCenterChanged = useCallback(
+    (lat: number, lng: number) => {
+      setMapMovedCenter({ lat, lng });
+    },
+    []
+  );
+
+  const handleViewportChanged = useCallback(
+    (bounds: ViewportBounds) => {
+      setCurrentBounds(bounds);
+      if (isProgrammaticMove.current) {
+        isProgrammaticMove.current = false;
+        return;
+      }
+      if (searchOnMove) {
+        setSearchMode("viewport");
+        setShowSearchAreaBtn(false);
+        void fetchViewportJobs(bounds, false);
+      } else {
+        setShowSearchAreaBtn(true);
+      }
+    },
+    [searchOnMove, fetchViewportJobs]
+  );
+
+  const handleSearchThisArea = () => {
+    if (!currentBounds) return;
+    setSearchMode("viewport");
+    setShowSearchAreaBtn(false);
+    if (mapMovedCenter) {
+      saveLastLocation({
+        lat: mapMovedCenter.lat,
+        lng: mapMovedCenter.lng,
+        label: "Explored Map Area",
+        source: "search",
+      });
+    }
+    void fetchViewportJobs(currentBounds, true);
+  };
+
+  /* ── Synchronized job selection (MAP-004 Tap Pin ↔ Card Sync & Pinned Job) ── */
+  const selectJob = useCallback((job: Job, fromMobileSheet = false) => {
     setSelected(job.id);
+    setPinnedJob(job);
+    isProgrammaticMove.current = true;
     if (job.lat && job.lng) {
       setFlyTarget({ lat: job.lat, lng: job.lng });
       setFlyTrigger((n) => n + 1);
     }
+    if (!fromMobileSheet) {
+      // Pin tapped on map -> expand sheet to half so user sees details
+      setMobileSnap((prev) => (prev === "peek" ? "half" : prev));
+    } else {
+      // Card tapped in bottom sheet -> if in full screen, collapse to half to see map pin
+      setMobileSnap((prev) => (prev === "full" ? "half" : prev));
+    }
     setTimeout(() => {
       cardRefs.current[job.id]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }, 100);
+      mobileCardRefs.current[job.id]?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 120);
   }, []);
 
-  /* ── Re-centre on user ── */
+  /* ── User-Triggered Geolocation Request (MAP-006) ── */
+  const handleRequestGps = useCallback(() => {
+    if (!navigator.geolocation) {
+      toast({
+        title: "GPS Unsupported",
+        description: "Your browser does not support GPS geolocation. Please select an area manually.",
+        variant: "destructive",
+      });
+      setAreaModalOpen(true);
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserPos(coords);
+        setSearchCenter(null);
+        setGeocodedLabel("Current GPS Location");
+        saveLastLocation({
+          lat: coords.lat,
+          lng: coords.lng,
+          label: "Current GPS Location",
+          source: "gps",
+        });
+        isProgrammaticMove.current = true;
+        setSearchMode("radius");
+        setShowSearchAreaBtn(false);
+        setFlyTarget(coords);
+        setFlyTrigger((n) => n + 1);
+        setSelected(null);
+        setIsPermissionDenied(false);
+        setLocating(false);
+        toast({
+          title: "Location Detected! 📍",
+          description: "Showing verified jobs near your live GPS position.",
+        });
+      },
+      (err) => {
+        setLocating(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setIsPermissionDenied(true);
+          setAreaModalOpen(true);
+          toast({
+            title: "Location Permission Denied",
+            description: "Location access was denied. Choose your neighbourhood below to explore nearby jobs.",
+            variant: "destructive",
+          });
+        } else {
+          toast({
+            title: "GPS Position Unavailable",
+            description: "Could not detect your exact position. Please pick your neighbourhood from the list.",
+            variant: "destructive",
+          });
+          setAreaModalOpen(true);
+        }
+      },
+      { timeout: 10000, maximumAge: 30000, enableHighAccuracy: true }
+    );
+  }, [toast]);
+
+  /* ── Area Selected from Modal or Quick Neighbourhood ── */
+  const handleSelectArea = useCallback(
+    (loc: { lat: number; lng: number; label: string; source: "gps" | "search" | "neighbourhood" | "default" }) => {
+      isProgrammaticMove.current = true;
+      setSearchMode("radius");
+      setSearchCenter({ lat: loc.lat, lng: loc.lng });
+      setGeocodedLabel(loc.label);
+      setFlyTarget({ lat: loc.lat, lng: loc.lng });
+      setFlyTrigger((n) => n + 1);
+      setShowSearchAreaBtn(false);
+      setSelected(null);
+      saveLastLocation({
+        lat: loc.lat,
+        lng: loc.lng,
+        label: loc.label,
+        source: loc.source,
+      });
+      toast({
+        title: `Area Selected: ${loc.label}`,
+        description: `Now exploring verified jobs within ${radius[0]} km.`,
+      });
+    },
+    [radius, toast]
+  );
+
+  /* ── Re-centre on user or request GPS ── */
   const recentre = () => {
-    if (!userPos) return;
-    setFlyTarget(userPos);
-    setFlyTrigger((n) => n + 1);
-    setSelected(null);
+    if (userPos) {
+      isProgrammaticMove.current = true;
+      setSearchMode("radius");
+      setSearchCenter(null);
+      setGeocodedLabel("Current GPS Location");
+      setShowSearchAreaBtn(false);
+      setFlyTarget(userPos);
+      setFlyTrigger((n) => n + 1);
+      setSelected(null);
+    } else {
+      handleRequestGps();
+    }
   };
 
   /* ── Snap radius to allowed steps ── */
@@ -380,336 +806,618 @@ export default function MapExplorer() {
     const snapped = RADIUS_STEPS.reduce((prev, curr) =>
       Math.abs(curr - v) < Math.abs(prev - v) ? curr : prev
     );
+    isProgrammaticMove.current = true;
+    setSearchMode("radius");
+    setShowSearchAreaBtn(false);
     setRadius([snapped]);
   };
 
-  return (
-    <div className="h-screen w-full flex flex-col overflow-hidden bg-[#f8fafc] font-sans">
+  /* ── Handle quick apply (APP-005) ── */
+  const handleApply = (job: Job, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (!user) {
+      navigate(`/auth?mode=login&redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+      return;
+    }
+    const isSeeker =
+      user.activeRole === "seeker" ||
+      user.role === "seeker" ||
+      user.roles?.includes("seeker");
 
-      {/* ── Top bar ── */}
-      <header className="flex-shrink-0 bg-white/95 backdrop-blur-md border-b border-border/50 shadow-sm z-[1000] relative">
-        <div className="px-4 h-14 flex items-center gap-3">
+    if (!isSeeker) {
+      toast({
+        title: "Job Seeker Role Needed",
+        description: "Please switch to Job Seeker mode to submit applications.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (appliedJobIds.has(job.id)) {
+      toast({
+        title: "Already Applied",
+        description: "You have already applied for this position.",
+      });
+      return;
+    }
+    setQuickApplyJob({
+      id: job.id,
+      title: job.title,
+      company: job.company,
+      category: job.category,
+      salary: job.salary,
+      type: job.type,
+      skills: job.skills,
+      resumePolicy: job.resumePolicy,
+    });
+  };
+
+  /* ── Sync URL parameters (MAP-008 Shareable URLs) ── */
+  useEffect(() => {
+    if (locating || geocoding) return;
+    const sp = new URLSearchParams();
+    sp.set("lat", effectiveCenter.lat.toFixed(4));
+    sp.set("lng", effectiveCenter.lng.toFixed(4));
+    sp.set("r", String(radius[0]));
+    if (categoryFilter && categoryFilter !== "all") sp.set("cat", categoryFilter);
+    if (typeFilter && typeFilter !== "all") sp.set("type", typeFilter);
+    if (search.trim()) sp.set("search", search.trim());
+    const newQuery = sp.toString();
+    const newUrl = `${window.location.pathname}?${newQuery}`;
+    window.history.replaceState(null, "", newUrl);
+  }, [
+    effectiveCenter.lat,
+    effectiveCenter.lng,
+    radius,
+    categoryFilter,
+    typeFilter,
+    search,
+    locating,
+    geocoding,
+  ]);
+
+  const handleShareMap = () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.href);
+      toast({
+        title: "Map View Link Copied! 📍",
+        description: "Shared link includes your exact location pin, radius, and active filters.",
+      });
+    }
+  };
+
+  return (
+    <div className="h-screen w-full flex flex-col overflow-hidden bg-background font-sans select-none">
+      {/* ── Top Header & Filter Bar ── */}
+      <header className="flex-shrink-0 bg-card/95 backdrop-blur-md border-b border-border shadow-2xs z-[1000] relative">
+        <div className="px-3 sm:px-5 h-14 flex items-center gap-2.5 sm:gap-3.5">
           <button
             onClick={() => navigate("/")}
-            className="w-8 h-8 rounded-full bg-secondary flex items-center justify-center text-muted-foreground hover:bg-secondary/80 flex-shrink-0"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-secondary hover:bg-secondary/80 flex items-center justify-center text-muted-foreground hover:text-foreground flex-shrink-0 transition-colors"
+            title="Back to home"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
 
-          <Link href="/" className="flex items-center gap-1.5 flex-shrink-0 mr-2">
-            <div className="w-6 h-6 rounded-md bg-primary/15 flex items-center justify-center text-primary">
-              <MapPin className="w-3 h-3" strokeWidth={2.5} />
+          <Link href="/" className="flex items-center gap-2 flex-shrink-0 mr-1 group">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
+              <MapPin className="w-4 h-4" strokeWidth={2.5} />
             </div>
-            <span className="font-extrabold text-sm tracking-tight">JobNearby</span>
+            <div className="hidden sm:flex flex-col">
+              <span className="font-extrabold text-sm tracking-tight text-foreground leading-none">
+                JobNearby
+              </span>
+              <span className="text-[10px] font-bold text-primary uppercase tracking-wider mt-0.5">
+                Explorer
+              </span>
+            </div>
           </Link>
 
-          {/* Search */}
-          <div className="flex-1 relative">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          {/* Search bar */}
+          <div className="flex-1 relative min-w-0">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search jobs, skills, companies…"
-              className="pl-9 pr-8 h-9 rounded-full bg-secondary border-0 shadow-none focus-visible:ring-1 focus-visible:ring-primary/40 text-sm"
+              placeholder={t("map:searchPlaceholder")}
+              className="pl-9.5 pr-8 h-9 sm:h-10 rounded-xl bg-secondary border-transparent shadow-none focus-visible:bg-card focus-visible:border-border focus-visible:ring-1 focus-visible:ring-primary/40 text-xs sm:text-sm font-medium transition-all"
             />
             {search && (
-              <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                <X className="w-3.5 h-3.5" />
+              <button
+                onClick={() => setSearch("")}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5"
+                title={t("common:clearAll")}
+              >
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          {/* Locate me */}
+          {/* Area Selector Button (MAP-006) */}
           <button
-            onClick={recentre}
-            disabled={!userPos}
-            title="Re-centre on my location"
-            className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center text-primary hover:bg-primary/20 transition-colors flex-shrink-0 disabled:opacity-40"
+            onClick={() => setAreaModalOpen(true)}
+            title="Select neighbourhood or search area"
+            data-testid="area-selector-btn"
+            className="hidden sm:flex h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-secondary hover:bg-secondary/80 items-center gap-1.5 text-xs font-bold text-foreground transition-colors flex-shrink-0 max-w-[130px] sm:max-w-[190px] border border-border/40 hover:border-border"
           >
-            {locating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Navigation2 className="w-4 h-4" />}
+            <MapPin className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+            <span className="truncate">
+              {geocodedLabel || (userPos ? t("map:useMyLocation") : "Pune Central")}
+            </span>
           </button>
 
+          {/* Locate me (MAP-006: User-triggered GPS) */}
+          <button
+            onClick={recentre}
+            title={userPos ? "Re-centre on live GPS location" : t("map:useMyLocation")}
+            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-all flex-shrink-0 ${
+              userPos
+                ? "bg-primary/15 text-primary hover:bg-primary/25 shadow-2xs"
+                : "bg-secondary text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {locating ? (
+              <Loader2 className="w-4 h-4 animate-spin text-primary" />
+            ) : (
+              <Navigation className="w-4 h-4" />
+            )}
+          </button>
+
+          {/* Share view (MAP-008) */}
+          <button
+            onClick={handleShareMap}
+            title={t("common:share")}
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-secondary hover:bg-secondary/80 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
+          >
+            <Share2 className="w-4 h-4" />
+          </button>
+
+          {/* Language Switcher (I18N-001) */}
+          <LanguageSwitcher className="flex-shrink-0" />
+
           {user && (
-            <div className="w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center text-primary text-xs font-bold flex-shrink-0">
-              {user.fullName?.[0]?.toUpperCase() ?? "U"}
+            <div className="flex-shrink-0">
+              <RoleSwitcherDropdown />
             </div>
           )}
         </div>
 
-        {/* Type filter pills */}
-        <div className="px-4 pb-2.5 flex items-center gap-2 overflow-x-auto scrollbar-none">
-          {["all", "full-time", "part-time", "contract", "freelance"].map((t) => (
+        {/* ── Horizontally Scrolling Filter Chips (MAP-004) ── */}
+        <div className="px-3 sm:px-5 pb-2.5 flex items-center gap-2 overflow-x-auto scrollbar-none flex-nowrap">
+          {/* Category All chip */}
+          <button
+            onClick={() => setCategoryFilter("all")}
+            className={`flex-shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+              categoryFilter === "all"
+                ? "bg-primary text-primary-foreground shadow-2xs"
+                : "bg-secondary text-muted-foreground hover:bg-secondary/80"
+            }`}
+          >
+            {t("categories:all")} ({totalJobs})
+          </button>
+
+          {/* Dynamic category pills */}
+          {categories.map((cat) => {
+            const color = categoryColor(cat.name);
+            const isActive = categoryFilter === cat.name;
+            return (
+              <button
+                key={cat.name}
+                onClick={() => setCategoryFilter(isActive ? "all" : cat.name)}
+                className={`flex-shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 border ${
+                  isActive
+                    ? "bg-primary text-primary-foreground border-primary shadow-2xs"
+                    : "bg-secondary text-muted-foreground hover:bg-secondary/80 hover:text-foreground border-transparent"
+                }`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: isActive ? "currentColor" : color }}
+                />
+                {categoryLabel(cat.name, t)} ({cat.count})
+              </button>
+            );
+          })}
+
+          <div className="h-4 w-px bg-border mx-1 flex-shrink-0" />
+
+          {/* Job Type filter pills */}
+          {["all", "full-time", "part-time", "contract", "freelance", "daily-wage"].map((tp) => (
             <button
-              key={t}
-              onClick={() => setTypeFilter(t)}
-              className={`flex-shrink-0 px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
-                typeFilter === t
-                  ? "bg-primary text-white shadow-sm"
-                  : "bg-secondary text-muted-foreground hover:bg-secondary/80"
+              key={tp}
+              onClick={() => setTypeFilter(tp)}
+              className={`flex-shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                typeFilter === tp
+                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  : "bg-secondary text-muted-foreground hover:bg-secondary/80 hover:text-foreground"
               }`}
             >
-              {t === "all" ? "All types" : TYPE_LABELS[t]}
+              {tp === "all"
+                ? t("categories:all")
+                : t(`jobs:${tp === "full-time" ? "fullTime" : tp === "part-time" ? "partTime" : tp === "contract" ? "contract" : tp}`, { defaultValue: TYPE_LABELS[tp] ?? tp })}
             </button>
           ))}
+
+          {/* Mobile Quick Radius chips */}
+          <div className="h-4 w-px bg-border mx-1 flex-shrink-0 md:hidden" />
+          <div className="flex items-center gap-1.5 md:hidden flex-shrink-0">
+            {RADIUS_STEPS.slice(0, 5).map((r) => (
+              <button
+                key={`mob-rad-${r}`}
+                onClick={() => setRadius([r])}
+                className={`flex-shrink-0 px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all ${
+                  radius[0] === r
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "bg-secondary text-muted-foreground hover:bg-secondary/80"
+                }`}
+              >
+                {t("map:radiusKm", { radius: r })}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
-      {/* ── Body: left panel + map ── */}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-
-        {/* ── Left panel ── */}
-        <aside className="w-[360px] flex-shrink-0 flex flex-col bg-white border-r border-border/50 z-10 overflow-hidden">
-
-          {/* Cluster view toggle */}
-          <div className="px-4 pt-4 pb-3 border-b border-border/40">
-            <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider mb-2">Show on Map</p>
-            <div className="flex gap-1.5">
-              {([
-                { id: "jobs" as ClusterView, label: "Jobs", Icon: Building2, activeClass: "bg-primary text-white" },
-                { id: "seekers" as ClusterView, label: "Seekers", Icon: Users, activeClass: "bg-teal-600 text-white" },
-                { id: "both" as ClusterView, label: "Both", Icon: MapPin, activeClass: "bg-foreground text-white" },
-              ] as const).map(({ id, label, Icon, activeClass }) => (
-                <button
-                  key={id}
-                  onClick={() => setClusterView(id)}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition-all ${
-                    clusterView === id ? activeClass : "bg-secondary text-muted-foreground hover:bg-secondary/80"
-                  }`}
-                >
-                  <Icon className="w-3 h-3" />{label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Radius */}
-          <div className="px-4 pt-4 pb-3 border-b border-border/40">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                <SlidersHorizontal className="w-4 h-4 text-primary" />
+      {/* ── Body: Desktop Left Sidebar + Interactive Map ── */}
+      <div className="flex flex-1 min-h-0 overflow-hidden relative">
+        {/* ── Desktop Left Panel (hidden on mobile < 768px) ── */}
+        <aside className="hidden md:flex w-[390px] xl:w-[420px] flex-shrink-0 flex-col bg-card border-r border-border z-10 overflow-hidden">
+          {/* Radius controls card */}
+          <div className="p-3.5 bg-card border-b border-border shadow-2xs">
+            <div className="flex items-center justify-between mb-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
+                <div className="w-6 h-6 rounded-md bg-primary/15 text-primary flex items-center justify-center">
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                </div>
                 Search Radius
               </div>
-              <span className="text-primary font-bold text-sm">{radius[0]} km</span>
+              <span className="px-2.5 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/25 font-extrabold text-xs">
+                {radius[0]} km
+              </span>
             </div>
-            <Slider
-              min={5} max={100} step={1}
-              value={radius}
-              onValueChange={handleRadiusChange}
-              className="mb-1"
-            />
-            <div className="flex justify-between text-[10px] text-muted-foreground">
-              <span>5 km</span><span>25 km</span><span>50 km</span><span>100 km</span>
-            </div>
-          </div>
 
-          {/* Location status */}
-          <div className={`px-4 py-2 text-xs font-medium flex items-center gap-2 border-b border-border/30 ${
-            geocoding ? "text-muted-foreground" :
-            geocodedLabel ? "text-blue-700 bg-blue-50" :
-            locating ? "text-muted-foreground" :
-            userPos ? "text-green-600 bg-green-50" : "text-amber-600 bg-amber-50"
-          }`}>
-            {geocoding
-              ? <><Loader2 className="w-3 h-3 animate-spin" /> Finding "{locationParam}"…</>
-              : geocodedLabel
-              ? <><MapPin className="w-3 h-3" /> Showing jobs near <span className="font-bold ml-0.5">{geocodedLabel}</span></>
-              : locating
-              ? <><Loader2 className="w-3 h-3 animate-spin" /> Getting your location…</>
-              : userPos
-              ? <><MapPin className="w-3 h-3" /> Using your live location</>
-              : <><MapPin className="w-3 h-3" /> Location unavailable — showing San Francisco</>
-            }
-          </div>
-
-          {/* Dynamic category filters */}
-          {categories.length > 0 && (
-            <div className="px-4 py-3 border-b border-border/30">
-              <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider mb-2">Categories</p>
-              <div className="flex flex-wrap gap-1.5">
+            {/* Quick-tap Km chips (MAP-003) */}
+            <div className="grid grid-cols-6 gap-1 mb-3">
+              {RADIUS_STEPS.map((r) => (
                 <button
-                  onClick={() => setCategoryFilter("all")}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
-                    categoryFilter === "all"
-                      ? "bg-primary text-white"
+                  key={r}
+                  onClick={() => setRadius([r])}
+                  className={`py-1 rounded-lg text-[11px] font-bold transition-all text-center ${
+                    radius[0] === r
+                      ? "bg-primary text-primary-foreground shadow-2xs"
                       : "bg-secondary text-muted-foreground hover:bg-secondary/80"
                   }`}
                 >
-                  All ({totalJobs})
+                  {r}k
                 </button>
-                {categories.map((cat) => {
-                  const color = categoryColor(cat.name);
-                  const isActive = categoryFilter === cat.name;
-                  return (
-                    <button
-                      key={cat.name}
-                      onClick={() => setCategoryFilter(isActive ? "all" : cat.name)}
-                      className="px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all"
-                      style={{
-                        backgroundColor: isActive ? color : `${color}18`,
-                        color: isActive ? "white" : color,
-                        border: `1.5px solid ${color}40`,
-                      }}
-                    >
-                      {cat.name} ({cat.count})
-                    </button>
-                  );
-                })}
+              ))}
+            </div>
+
+            <Slider
+              min={1}
+              max={50}
+              step={1}
+              value={radius}
+              onValueChange={handleRadiusChange}
+              className="mb-1.5"
+            />
+            <div className="flex justify-between text-[10px] text-muted-foreground font-medium px-0.5">
+              <span>1 km</span>
+              <span>10 km</span>
+              <span>25 km</span>
+              <span>50 km</span>
+            </div>
+          </div>
+
+          {/* Location status & Area switch card (MAP-006) */}
+          <div className="p-3 bg-secondary/30 border-b border-border space-y-2">
+            {isPermissionDenied && (
+              <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-[11px] flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span className="truncate font-semibold">Location access denied</span>
+                </div>
+                <button
+                  onClick={() => setAreaModalOpen(true)}
+                  className="font-bold underline flex-shrink-0 hover:text-amber-700 dark:hover:text-amber-300"
+                >
+                  Choose Area
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 text-xs">
+                {geocoding ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-primary flex-shrink-0" />
+                    <span className="truncate text-muted-foreground">Finding "{locationParam}"…</span>
+                  </>
+                ) : locating ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-primary flex-shrink-0" />
+                    <span className="truncate text-muted-foreground">Detecting GPS location…</span>
+                  </>
+                ) : userPos ? (
+                  <>
+                    <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-foreground text-xs truncate">Live GPS Active</p>
+                      <p className="text-[10px] text-muted-foreground truncate">
+                        {userPos.lat.toFixed(3)}, {userPos.lng.toFixed(3)}
+                      </p>
+                    </div>
+                  </>
+                ) : geocodedLabel ? (
+                  <>
+                    <MapPin className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-foreground text-xs truncate">{geocodedLabel}</p>
+                      <p className="text-[10px] text-muted-foreground">Selected locality</p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <MapPin className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-foreground text-xs truncate">Pune Central</p>
+                      <p className="text-[10px] text-muted-foreground">Default area</p>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Action buttons */}
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAreaModalOpen(true)}
+                  className="h-7 px-2.5 rounded-lg text-[11px] font-bold border-border/80 hover:bg-secondary"
+                >
+                  Change Area
+                </Button>
+                <Button
+                  size="sm"
+                  variant={userPos ? "secondary" : "default"}
+                  onClick={handleRequestGps}
+                  disabled={locating}
+                  title="Detect GPS location"
+                  className="h-7 w-7 p-0 rounded-lg"
+                >
+                  {locating ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Navigation className="w-3.5 h-3.5" />
+                  )}
+                </Button>
               </div>
             </div>
-          )}
+          </div>
 
           {/* Count bar */}
-          <div className="px-4 py-2.5 flex items-center justify-between border-b border-border/30">
-            <div className="flex items-center gap-3 flex-wrap">
-              {(clusterView === "jobs" || clusterView === "both") && (
-                <p className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-primary" />
-                  <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-extrabold">
-                    {loading ? <Loader2 className="w-3 h-3 animate-spin inline" /> : filteredJobs.length}
-                  </span>
-                  <span className="text-xs text-muted-foreground font-normal">jobs</span>
-                </p>
-              )}
-              {(clusterView === "seekers" || clusterView === "both") && (
-                <p className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-teal-600" />
-                  <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 text-xs font-extrabold">
-                    {seekerLoading ? <Loader2 className="w-3 h-3 animate-spin inline" /> : seekers.filter(s => s.geoLocation?.coordinates).length}
-                  </span>
-                  <span className="text-xs text-muted-foreground font-normal">seekers</span>
-                </p>
-              )}
-            </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between border-b border-border bg-card">
+            <p className="text-xs font-bold text-foreground flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-primary" />
+              <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs font-black">
+                {loading ? <Loader2 className="w-3 h-3 animate-spin inline" /> : displayJobs.length}
+              </span>
+              <span className="text-muted-foreground font-normal">opportunities available</span>
+            </p>
             {(search || typeFilter !== "all" || categoryFilter !== "all") && (
               <button
-                onClick={() => { setSearch(""); setTypeFilter("all"); setCategoryFilter("all"); }}
-                className="text-xs text-primary font-semibold hover:underline"
+                onClick={() => {
+                  setSearch("");
+                  setTypeFilter("all");
+                  setCategoryFilter("all");
+                }}
+                className="text-xs text-primary font-bold hover:underline"
               >
-                Clear filters
+                Reset filters
               </button>
             )}
           </div>
 
-          {/* Job list */}
-          <div className="flex-1 overflow-y-auto">
+          {/* Job list on desktop */}
+          <div className="flex-1 overflow-y-auto p-3 space-y-3 bg-secondary/20">
             {loading ? (
-              <div className="py-16 text-center text-muted-foreground">
-                <Loader2 className="w-8 h-8 mx-auto mb-2 animate-spin opacity-30" />
-                <p className="text-sm font-medium">Searching nearby jobs…</p>
+              <div className="py-20 text-center text-muted-foreground">
+                <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-primary opacity-60" />
+                <p className="text-sm font-semibold text-foreground">{t("common:loading")}</p>
               </div>
-            ) : filteredJobs.length === 0 ? (
-              <div className="py-16 text-center text-muted-foreground">
-                <Briefcase className="w-8 h-8 mx-auto mb-2 opacity-20" />
-                <p className="text-sm font-medium">
-                  {totalJobs === 0
-                    ? `No jobs found within ${radius[0]} km radius`
-                    : "No jobs match your filters"}
+            ) : displayJobs.length === 0 ? (
+              <div className="py-20 text-center text-muted-foreground px-4">
+                <div className="w-12 h-12 rounded-2xl bg-primary/15 text-primary flex items-center justify-center mx-auto mb-3">
+                  <Briefcase className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-bold text-foreground">
+                  {t("map:noJobsTitle")}
                 </p>
-                {totalJobs === 0 && (
-                  <p className="text-xs mt-1 opacity-60">Try increasing the radius</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {t("map:noJobsSubtitle")}
+                </p>
+                {totalJobs > 0 && (
+                  <button
+                    onClick={() => {
+                      setSearch("");
+                      setTypeFilter("all");
+                      setCategoryFilter("all");
+                    }}
+                    className="mt-3 text-xs text-primary font-bold hover:underline"
+                  >
+                    {t("common:clearAll")}
+                  </button>
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-border/40">
-                {filteredJobs.map((job) => (
+              displayJobs.map((job) => {
+                const isSelected = selected === job.id;
+                const isApplied = appliedJobIds.has(job.id);
+                const isApplying = applyingId === job.id;
+
+                return (
                   <div
                     key={job.id}
-                    ref={(el) => { cardRefs.current[job.id] = el; }}
-                    onClick={() => selectJob(job)}
-                    className={`px-4 py-3.5 cursor-pointer transition-all ${
-                      selected === job.id
-                        ? "bg-primary/5 border-l-2 border-primary"
-                        : "hover:bg-secondary/40 border-l-2 border-transparent"
+                    data-testid="job-card"
+                    ref={(el) => {
+                      cardRefs.current[job.id] = el;
+                    }}
+                    onClick={() => selectJob(job, false)}
+                    className={`rounded-2xl p-4 transition-all duration-200 cursor-pointer relative group border ${
+                      isSelected
+                        ? "bg-card border-primary ring-2 ring-primary/25 shadow-xs"
+                        : "bg-card border-border/70 hover:border-primary/40 hover:shadow-xs shadow-2xs"
                     }`}
                   >
+                    {/* Top row: Avatar + Title + Verified Badge + Chevron */}
                     <div className="flex items-start gap-3">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center text-white text-xs font-extrabold flex-shrink-0 mt-0.5"
-                        style={{ backgroundColor: job.color }}
-                      >
+                      <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-primary/25 to-primary/10 border border-primary/25 text-primary flex items-center justify-center text-xs font-black flex-shrink-0 shadow-2xs mt-0.5">
                         {job.logo}
                       </div>
+
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="text-sm font-bold text-foreground leading-snug">{job.title}</p>
-                          <ChevronRight className={`w-4 h-4 flex-shrink-0 mt-0.5 transition-colors ${selected === job.id ? "text-primary" : "text-muted-foreground/40"}`} />
+                        <div className="flex items-start justify-between gap-1">
+                          <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors leading-snug line-clamp-1">
+                            {job.title}
+                          </h3>
+                          <ChevronRight
+                            className={`w-4 h-4 flex-shrink-0 mt-0.5 transition-transform duration-200 ${
+                              isSelected ? "text-primary translate-x-0.5" : "text-muted-foreground/40 group-hover:text-muted-foreground"
+                            }`}
+                          />
                         </div>
-                        <p className="text-xs text-muted-foreground mt-0.5">{job.company}</p>
-                        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${TYPE_COLORS[job.type] ?? "bg-secondary text-secondary-foreground"}`}>
-                            {TYPE_LABELS[job.type] ?? job.type}
+
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <p className="text-xs font-medium text-muted-foreground truncate">{job.company}</p>
+                          <span className="inline-flex items-center text-[10px] text-primary font-bold bg-primary/10 border border-primary/20 px-1.5 py-0.2 rounded-md" title="Verified Employer">
+                            <ShieldCheck className="w-3 h-3 mr-0.5 text-primary" />
+                            {t("common:verified")}
                           </span>
-                          {job.salary && (
-                            <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                              <DollarSign className="w-2.5 h-2.5" />{job.salary}
-                            </span>
-                          )}
-                          {job.distanceM > 0 && (
-                            <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                              <MapPin className="w-2.5 h-2.5" />{formatDistance(job.distanceM)}
-                            </span>
-                          )}
                         </div>
-                        {job.category && (
-                          <div className="mt-1.5">
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                              style={{ backgroundColor: `${job.color}18`, color: job.color }}
-                            >
-                              {job.category}
-                            </span>
-                          </div>
-                        )}
-                        <div className="flex flex-wrap gap-1 mt-2">
-                          {job.skills.slice(0, 3).map((s) => (
-                            <span key={s} className="px-1.5 py-0.5 bg-secondary rounded text-[10px] text-muted-foreground font-medium">{s}</span>
-                          ))}
-                        </div>
-                        <p className="text-[10px] text-muted-foreground/60 mt-1.5 flex items-center gap-1">
-                          <Clock className="w-2.5 h-2.5" />{job.posted}
-                        </p>
                       </div>
                     </div>
 
-                    {/* Apply button on selected */}
-                    <AnimatePresence>
-                      {selected === job.id && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: "auto" }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="mt-3 overflow-hidden"
-                        >
-                          <Button size="sm" className="w-full h-8 text-xs font-semibold">
-                            Apply Now
-                          </Button>
-                        </motion.div>
+                    {/* Metadata Badges: Salary, Type, Distance, CV Policy */}
+                    <div className="flex items-center gap-1.5 mt-3 flex-wrap">
+                      {job.salary && (
+                        <span className="flex items-center gap-0.5 text-xs font-bold text-foreground bg-secondary/80 border border-border/70 px-2 py-0.5 rounded-lg shadow-2xs">
+                          <IndianRupee className="w-3 h-3 text-primary flex-shrink-0" />
+                          {job.salary.replace(/^₹\s*/, "")}
+                        </span>
                       )}
-                    </AnimatePresence>
+
+                      <span
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
+                          TYPE_COLORS[job.type] ?? "bg-secondary text-secondary-foreground"
+                        }`}
+                      >
+                        {TYPE_LABELS[job.type] ?? job.type}
+                      </span>
+
+                      {job.distanceM > 0 && (
+                        <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground bg-secondary px-2 py-0.5 rounded-lg">
+                          <MapPin className="w-3 h-3 text-primary" />
+                          {formatDistanceMeters(job.distanceM, i18n.language)}
+                        </span>
+                      )}
+
+                      {job.resumePolicy === "required" && (
+                        <span className="flex items-center gap-1 text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-lg">
+                          <FileText className="w-3 h-3" /> CV Required
+                        </span>
+                      )}
+                      {job.resumePolicy === "optional" && (
+                        <span className="flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-lg">
+                          <FileText className="w-3 h-3" /> CV Optional
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Category & Skills pills */}
+                    <div className="flex items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-border/50">
+                      <div className="flex items-center gap-1 overflow-hidden flex-wrap">
+                        {job.category && (
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-primary/10 text-primary border border-primary/20">
+                            {categoryLabel(job.category, t)}
+                          </span>
+                        )}
+                        {job.skills.slice(0, 2).map((s) => (
+                          <span
+                            key={s}
+                            className="px-1.5 py-0.5 bg-secondary text-muted-foreground rounded text-[10px] font-medium truncate max-w-[90px]"
+                          >
+                            {s}
+                          </span>
+                        ))}
+                      </div>
+
+                      <span className="text-[10px] text-muted-foreground font-medium flex items-center gap-1 flex-shrink-0">
+                        <Clock className="w-3 h-3" />
+                        {job.posted}
+                      </span>
+                    </div>
+
+                    {/* Quick Action Buttons */}
+                    <div className="mt-3 pt-2.5 border-t border-border/50 flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        disabled={isApplied || isApplying}
+                        onClick={(e) => handleApply(job, e)}
+                        className={`flex-1 h-8 text-xs font-bold rounded-xl transition-all shadow-xs ${
+                          isApplied
+                            ? "bg-emerald-600 hover:bg-emerald-600 text-white cursor-default"
+                            : ""
+                        }`}
+                      >
+                        {isApplying ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
+                        ) : isApplied ? (
+                          <span className="flex items-center gap-1">
+                            <Check className="w-3.5 h-3.5" /> {t("common:applied")}
+                          </span>
+                        ) : (
+                          t("quickApply:title")
+                        )}
+                      </Button>
+                      <Link
+                        href={`/jobs/${job.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="px-3 h-8 rounded-xl bg-secondary hover:bg-secondary/80 text-xs font-bold text-foreground hover:text-primary flex items-center justify-center transition-colors flex-shrink-0"
+                      >
+                        {t("common:viewDetails")}
+                      </Link>
+                    </div>
                   </div>
-                ))}
-              </div>
+                );
+              })
             )}
           </div>
         </aside>
 
-        {/* ── Map ── */}
-        <div className="flex-1 relative">
+        {/* ── Interactive Full Viewport Map ── */}
+        <div data-testid="map-container" className="flex-1 relative w-full h-full min-h-0">
           <MapContainer
             center={mapCenter}
             zoom={currentZoom}
-            zoomControl={true}
+            zoomControl={!isMobile}
             scrollWheelZoom={true}
             style={{ width: "100%", height: "100%" }}
             attributionControl={false}
           >
             <TileLayer
-              url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-              attribution='&copy; OSM &copy; CARTO'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+              maxZoom={19}
             />
 
+            <MapReadyWatcher ready={!loading && displayJobs.length >= 0} />
             <SetViewOnce lat={mapCenter[0]} lng={mapCenter[1]} zoom={currentZoom} />
             <FlyToJob lat={flyTarget.lat} lng={flyTarget.lng} trigger={flyTrigger} />
+            <InvalidateMapSize trigger={mobileSnap} />
+            <MapEventsWatcher
+              onCenterMoved={handleMapCenterChanged}
+              onViewportChanged={handleViewportChanged}
+            />
+
             {userPos && (
               <FlyToRadius
                 lat={userPos.lat}
@@ -735,7 +1443,7 @@ export default function MapExplorer() {
                 />
                 <Marker position={[userPos.lat, userPos.lng]} icon={makeUserIcon()}>
                   <Popup>
-                    <div style={{ fontFamily: "sans-serif", fontWeight: 700, fontSize: 13, color: "#1e40af" }}>
+                    <div className="p-1 font-sans font-bold text-xs text-foreground">
                       📍 You are here
                     </div>
                   </Popup>
@@ -743,131 +1451,452 @@ export default function MapExplorer() {
               </>
             )}
 
-            {/* Recruiter cluster — job pins */}
-            {(clusterView === "jobs" || clusterView === "both") &&
-              filteredJobs
-                .filter((job) => job.lat !== 0 || job.lng !== 0)
-                .map((job) => (
-                  <Marker
-                    key={job.id}
-                    position={[job.lat, job.lng]}
-                    icon={makeJobIcon(job.color, selected === job.id)}
-                    eventHandlers={{ click: () => selectJob(job) }}
+            {/* Clustered Job markers */}
+            <ClusteredJobMarkers
+              jobs={displayJobs}
+              selectedId={selected}
+              onSelectJob={(job) => selectJob(job, false)}
+              isProgrammaticMove={isProgrammaticMove}
+              makeJobIcon={makeJobIcon}
+              typeLabels={TYPE_LABELS}
+              formatDistance={formatDistance}
+            />
+          </MapContainer>
+
+          {/* Truncation notification banner */}
+          {truncated && searchMode === "viewport" && (
+            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[999] bg-amber-500/95 text-white backdrop-blur-md px-4 py-2 rounded-full text-xs font-bold shadow-md flex items-center gap-2 pointer-events-auto">
+              <AlertCircle className="w-4 h-4 text-white" />
+              <span>Showing 2,000 jobs. Zoom in to see all jobs in this area.</span>
+            </div>
+          )}
+
+          {/* Floating "Search this area" button */}
+          {showSearchAreaBtn && !searchOnMove && !truncated && (
+            <button
+              onClick={handleSearchThisArea}
+              className="absolute top-4 left-1/2 -translate-x-1/2 z-[999] bg-card/95 backdrop-blur-md hover:bg-card text-foreground border border-border shadow-md hover:border-primary/50 px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition-all hover:scale-105 active:scale-95 group pointer-events-auto"
+            >
+              <Compass className="w-4 h-4 text-primary group-hover:rotate-45 transition-transform duration-300" />
+              <span>Search this area</span>
+            </button>
+          )}
+
+          {/* "Search as I move the map" Toggle */}
+          <div className="absolute top-4 right-4 z-[999] bg-card/95 backdrop-blur-md border border-border shadow-md rounded-2xl px-3 py-1.5 flex items-center gap-2 pointer-events-auto">
+            <Switch
+              id="search-on-move"
+              checked={searchOnMove}
+              onCheckedChange={(checked) => {
+                setSearchOnMove(checked);
+                if (checked && currentBounds) {
+                  setSearchMode("viewport");
+                  setShowSearchAreaBtn(false);
+                  void fetchViewportJobs(currentBounds, true);
+                }
+              }}
+            />
+            <label htmlFor="search-on-move" className="text-xs font-bold text-foreground cursor-pointer select-none">
+              Search as map moves
+            </label>
+          </div>
+
+          {/* Floating Map Controls Group (MAP-006: GPS & Area Buttons) */}
+          <div className="absolute top-16 right-4 z-[999] flex flex-col gap-2 pointer-events-auto">
+            {/* Locate Me (GPS) Floating Button */}
+            <button
+              onClick={handleRequestGps}
+              disabled={locating}
+              title={userPos ? "Re-centre on live GPS" : "Detect my current location (GPS)"}
+              className={`w-10 h-10 rounded-2xl bg-card/95 backdrop-blur-md border shadow-md flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${
+                userPos
+                  ? "border-primary/50 text-primary shadow-primary/10"
+                  : "border-border text-foreground hover:text-primary"
+              }`}
+            >
+              {locating ? (
+                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+              ) : (
+                <Navigation className={`w-4 h-4 ${userPos ? "fill-primary/20" : ""}`} />
+              )}
+            </button>
+
+            {/* Choose Area Floating Button */}
+            <button
+              onClick={() => setAreaModalOpen(true)}
+              title="Select neighbourhood or search area"
+              data-testid="map-choose-area-btn"
+              className="w-10 h-10 rounded-2xl bg-card/95 backdrop-blur-md border border-border shadow-md flex items-center justify-center text-foreground hover:text-primary transition-all hover:scale-105 active:scale-95"
+            >
+              <MapPin className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Map attribution */}
+          <div className="absolute bottom-2 right-2 z-[999] text-[10px] text-muted-foreground/60 bg-card/80 rounded px-1.5 py-0.5 pointer-events-none">
+            © OpenStreetMap contributors
+          </div>
+
+          {/* Floating Selected Job Card (Desktop or Mobile in Peek) */}
+          <AnimatePresence>
+            {selected && (!isMobile || mobileSnap === "peek") &&
+              (() => {
+                const job = displayJobs.find((j) => j.id === selected) || (pinnedJob?.id === selected ? pinnedJob : null);
+                if (!job) return null;
+                const isApplied = appliedJobIds.has(job.id);
+                const isApplying = applyingId === job.id;
+
+                return (
+                  <motion.div
+                    initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 20, scale: 0.95 }}
+                    transition={{ duration: 0.2 }}
+                    className="absolute bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-[999] bg-card/95 backdrop-blur-md rounded-2xl shadow-xl border border-border p-4.5 w-[330px] sm:w-[360px] pointer-events-auto"
                   >
-                    <Popup>
-                      <div style={{ minWidth: 170, fontFamily: "sans-serif" }}>
-                        <div style={{ fontSize: 10, fontWeight: 700, color: "#f59e0b", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>💼 Job Posting</div>
-                        <div style={{ fontWeight: 800, fontSize: 13, color: "#0f172a", marginBottom: 2 }}>{job.title}</div>
-                        <div style={{ fontSize: 12, color: "#64748b", marginBottom: 6 }}>{job.company}</div>
-                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" as const, marginBottom: 6 }}>
-                          <span style={{ fontSize: 11, background: "#f1f5f9", borderRadius: 4, padding: "2px 6px", color: "#475569" }}>
-                            {TYPE_LABELS[job.type] ?? job.type}
+                    <button
+                      onClick={() => setSelected(null)}
+                      className="absolute top-3 right-3 w-6 h-6 rounded-full bg-secondary flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+                      title="Close"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="flex items-start gap-3">
+                      <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-primary/25 to-primary/10 border border-primary/25 text-primary flex items-center justify-center text-xs font-black flex-shrink-0 shadow-2xs">
+                        {job.logo}
+                      </div>
+                      <div className="min-w-0 flex-1 pr-4">
+                        <p className="text-sm font-bold text-foreground truncate">{job.title}</p>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <p className="text-xs text-muted-foreground truncate">{job.company}</p>
+                          <span className="inline-flex items-center text-[10px] text-primary font-bold bg-primary/10 border border-primary/20 px-1.5 py-0.2 rounded-md">
+                            <ShieldCheck className="w-3 h-3 mr-0.5 text-primary" />
+                            Verified
                           </span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                           {job.salary && (
-                            <span style={{ fontSize: 11, background: "#f1f5f9", borderRadius: 4, padding: "2px 6px", color: "#475569" }}>
-                              💰 {job.salary}
+                            <span className="text-xs font-bold text-foreground bg-secondary/80 border border-border/70 px-2 py-0.5 rounded-md flex items-center gap-0.5 shadow-2xs">
+                              <IndianRupee className="w-3 h-3 text-primary" />
+                              {job.salary.replace(/^₹\s*/, "")}
+                            </span>
+                          )}
+                          {job.distanceM > 0 && (
+                            <span className="text-xs text-muted-foreground font-medium flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-primary" />
+                              {formatDistance(job.distanceM)}
                             </span>
                           )}
                         </div>
-                        {job.distanceM > 0 && (
-                          <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 8 }}>
-                            📍 {formatDistance(job.distanceM)}
-                          </div>
-                        )}
-                        <div
-                          onClick={() => selectJob(job)}
-                          style={{ background: "#f59e0b", color: "white", fontWeight: 700, fontSize: 12, padding: "6px 12px", borderRadius: 8, cursor: "pointer", textAlign: "center" as const }}
-                        >
-                          View Details →
-                        </div>
                       </div>
-                    </Popup>
-                  </Marker>
-                ))}
-
-            {/* Seeker cluster — job seeker pins (teal) */}
-            {(clusterView === "seekers" || clusterView === "both") &&
-              seekers
-                .filter((s) => s.geoLocation?.coordinates)
-                .map((s) => {
-                  const [lng, lat] = s.geoLocation!.coordinates;
-                  return (
-                    <Marker
-                      key={s._id}
-                      position={[lat, lng]}
-                      icon={makeSeekerIcon(false)}
-                    >
-                      <Popup>
-                        <div style={{ minWidth: 155, fontFamily: "sans-serif" }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: "#0d9488", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>👤 Job Seeker</div>
-                          <div style={{ fontWeight: 800, fontSize: 13, color: "#0f172a", marginBottom: 2 }}>{s.fullName}</div>
-                          {s.jobTitle && <div style={{ fontSize: 12, color: "#64748b", marginBottom: 4 }}>{s.jobTitle}</div>}
-                          <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6 }}>📍 {s.location}</div>
-                          {s.skills && s.skills.length > 0 && (
-                            <div style={{ display: "flex", gap: 3, flexWrap: "wrap" as const }}>
-                              {s.skills.slice(0, 3).map(skill => (
-                                <span key={skill} style={{ fontSize: 10, background: "#f0fdfa", borderRadius: 4, padding: "2px 5px", color: "#0f766e", border: "1px solid #99f6e4" }}>{skill}</span>
-                              ))}
-                            </div>
-                          )}
-                          {s.distance && (
-                            <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>
-                              📍 {(s.distance / 1000).toFixed(1)} km away
-                            </div>
-                          )}
-                        </div>
-                      </Popup>
-                    </Marker>
-                  );
-                })}
-          </MapContainer>
-
-          {/* Map attribution */}
-          <div className="absolute bottom-2 right-2 z-[999] text-[10px] text-muted-foreground/60 bg-white/80 rounded px-1.5 py-0.5">
-            © OpenStreetMap © CARTO
-          </div>
-
-          {/* Selected job floating card */}
-          <AnimatePresence>
-            {selected && (() => {
-              const job = filteredJobs.find((j) => j.id === selected);
-              if (!job) return null;
-              return (
-                <motion.div
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 20 }}
-                  className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[999] bg-white rounded-2xl shadow-2xl border border-border/60 p-4 w-80 pointer-events-auto"
-                >
-                  <button
-                    onClick={() => setSelected(null)}
-                    className="absolute top-3 right-3 w-5 h-5 rounded-full bg-secondary flex items-center justify-center text-muted-foreground hover:bg-secondary/80"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                  <div className="flex items-start gap-3">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-white text-xs font-extrabold flex-shrink-0"
-                      style={{ backgroundColor: job.color }}
-                    >
-                      {job.logo}
                     </div>
-                    <div>
-                      <p className="text-sm font-extrabold">{job.title}</p>
-                      <p className="text-xs text-muted-foreground">{job.company}</p>
-                      {job.salary && <p className="text-xs text-primary font-semibold mt-0.5">{job.salary}</p>}
-                      {job.distanceM > 0 && (
-                        <p className="text-xs text-muted-foreground mt-0.5">📍 {formatDistance(job.distanceM)}</p>
-                      )}
+                    <div className="flex items-center gap-2 mt-3.5 pt-3 border-t border-border/50">
+                      <Button
+                        size="sm"
+                        disabled={isApplied || isApplying}
+                        onClick={(e) => handleApply(job, e)}
+                        className={`flex-1 h-8 text-xs font-bold rounded-xl transition-all shadow-xs ${
+                          isApplied
+                            ? "bg-emerald-600 hover:bg-emerald-600 text-white cursor-default"
+                            : ""
+                        }`}
+                      >
+                        {isApplying ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
+                        ) : isApplied ? (
+                          <span className="flex items-center gap-1">
+                            <Check className="w-3.5 h-3.5" /> Applied
+                          </span>
+                        ) : (
+                          "Quick Apply"
+                        )}
+                      </Button>
+                      <Link
+                        href={`/jobs/${job.id}`}
+                        className="px-3.5 h-8 rounded-xl bg-secondary hover:bg-secondary/80 text-xs font-bold text-foreground hover:text-primary flex items-center justify-center transition-colors"
+                      >
+                        Details
+                      </Link>
                     </div>
-                  </div>
-                  <Button size="sm" className="w-full h-8 text-xs font-semibold mt-3">Apply Now</Button>
-                </motion.div>
-              );
-            })()}
+                  </motion.div>
+                );
+              })()}
           </AnimatePresence>
         </div>
       </div>
+
+      {/* ── Mobile 3-Snap Bottom Sheet (MAP-004) ── */}
+      <motion.aside
+        aria-label="Nearby jobs bottom sheet"
+        data-testid="bottom-sheet"
+        data-state={mobileSnap === "peek" ? "collapsed" : mobileSnap === "half" ? "half" : "full"}
+        className="md:hidden fixed inset-x-0 bottom-0 z-[1000] bg-card rounded-t-3xl shadow-[0_-12px_35px_rgba(0,0,0,0.15)] border-t border-border flex flex-col overflow-hidden will-change-[height]"
+        initial={false}
+        animate={{
+          height:
+            mobileSnap === "peek"
+              ? 76
+              : mobileSnap === "half"
+              ? "54vh"
+              : "calc(100vh - 110px)",
+        }}
+        transition={{ type: "spring", damping: 28, stiffness: 280 }}
+      >
+        {/* Drag Handle & Peek Bar */}
+        <div
+          className="w-full pt-2.5 pb-2 px-4 cursor-grab active:cursor-grabbing select-none border-b border-border/40 flex-shrink-0 bg-card"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          onClick={() => {
+            if (mobileSnap === "peek") setMobileSnap("half");
+          }}
+        >
+          <div className="w-10 h-1.5 bg-muted-foreground/30 rounded-full mx-auto mb-2" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="text-xs font-bold text-foreground">
+                {loading ? (
+                  <span className="flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> {t("common:loading")}
+                  </span>
+                ) : (
+                  <span className="text-foreground">
+                    {t("map:jobsFound", { count: displayJobs.length })}
+                  </span>
+                )}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1">
+              {mobileSnap === "peek" && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="bottom-sheet-snap-half"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMobileSnap("half");
+                  }}
+                  className="h-7 text-xs font-bold px-2.5 text-primary hover:bg-primary/10 gap-1 rounded-lg"
+                >
+                  {t("common:viewDetails")}
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </Button>
+              )}
+              {mobileSnap === "half" && (
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMobileSnap("peek");
+                    }}
+                    className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
+                    title="Collapse to peek"
+                    aria-label="Collapse to peek"
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMobileSnap("full");
+                    }}
+                    className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
+                    title="Expand to full screen"
+                    aria-label="Expand to full screen"
+                  >
+                    <ChevronUp className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+              {mobileSnap === "full" && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMobileSnap("half");
+                  }}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
+                  title="Half view"
+                  aria-label="Half view"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Quick controls & Area pill inside sheet when half / full (MAP-006) */}
+        {mobileSnap !== "peek" && (
+          <div className="px-3.5 py-2 bg-secondary/50 border-b border-border/60 flex items-center justify-between text-xs flex-shrink-0 gap-2">
+            <button
+              onClick={() => setAreaModalOpen(true)}
+              className="flex items-center gap-1.5 min-w-0 text-muted-foreground hover:text-foreground text-[11px] font-medium"
+            >
+              <MapPin className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+              <span className="truncate max-w-[120px] font-bold text-foreground">
+                {geocodedLabel || (userPos ? "Live GPS" : "Pune Central")}
+              </span>
+              <span className="text-[10px] text-primary font-bold underline flex-shrink-0">Change</span>
+            </button>
+            <div className="flex items-center gap-1 flex-shrink-0">
+              {RADIUS_STEPS.slice(0, 5).map((r) => (
+                <button
+                  key={r}
+                  onClick={() => handleRadiusChange([r])}
+                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all ${
+                    radius[0] === r
+                      ? "bg-primary text-primary-foreground shadow-2xs"
+                      : "bg-card border border-border text-muted-foreground hover:bg-secondary"
+                  }`}
+                >
+                  {r}k
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Job cards list in bottom sheet */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-2.5 pb-8 overscroll-contain bg-secondary/20">
+          {loading ? (
+            <div className="py-16 text-center text-muted-foreground">
+              <Loader2 className="w-7 h-7 mx-auto mb-2 animate-spin text-primary opacity-60" />
+              <p className="text-xs font-semibold text-foreground">{t("common:loading")}</p>
+            </div>
+          ) : displayJobs.length === 0 ? (
+            <div className="py-16 text-center text-muted-foreground px-4">
+              <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center mx-auto mb-2.5">
+                <Briefcase className="w-5 h-5" />
+              </div>
+              <p className="text-xs font-bold text-foreground">{t("map:noJobsTitle")}</p>
+              <p className="text-[11px] mt-1 text-muted-foreground">{t("map:noJobsSubtitle")}</p>
+            </div>
+          ) : (
+            displayJobs.map((job) => {
+              const isSelected = selected === job.id;
+              const isApplied = appliedJobIds.has(job.id);
+              const isApplying = applyingId === job.id;
+
+              return (
+                <div
+                  key={`mobile-${job.id}`}
+                  data-testid="job-card"
+                  ref={(el) => {
+                    mobileCardRefs.current[job.id] = el;
+                  }}
+                  onClick={() => selectJob(job, true)}
+                  className={`rounded-2xl p-3.5 transition-all duration-200 cursor-pointer border ${
+                    isSelected
+                      ? "bg-card border-primary ring-2 ring-primary/25 shadow-xs"
+                      : "bg-card border-border/70 shadow-2xs hover:border-border"
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary/25 to-primary/10 border border-primary/25 text-primary flex items-center justify-center text-xs font-black flex-shrink-0 shadow-2xs mt-0.5">
+                      {job.logo}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-1">
+                        <h4 className="text-xs sm:text-sm font-bold text-foreground leading-snug truncate">
+                          {job.title}
+                        </h4>
+                        <ChevronRight
+                          className={`w-3.5 h-3.5 flex-shrink-0 mt-0.5 transition-colors ${
+                            isSelected ? "text-primary" : "text-muted-foreground/30"
+                          }`}
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <p className="text-[11px] text-muted-foreground font-medium truncate">{job.company}</p>
+                        <span className="inline-flex items-center text-[9px] text-primary font-bold bg-primary/10 border border-primary/20 px-1.5 py-0.2 rounded" title="Verified Employer">
+                          <ShieldCheck className="w-2.5 h-2.5 mr-0.5 text-primary" />
+                          {t("common:verified")}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                        {job.salary && (
+                          <span className="flex items-center gap-0.5 text-[10px] font-bold text-foreground bg-secondary/80 border border-border/70 px-1.5 py-0.5 rounded-md shadow-2xs">
+                            <IndianRupee className="w-2.5 h-2.5 text-primary" />
+                            {job.salary.replace(/^₹\s*/, "")}
+                          </span>
+                        )}
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold ${
+                            TYPE_COLORS[job.type] ?? "bg-secondary text-secondary-foreground"
+                          }`}
+                        >
+                          {TYPE_LABELS[job.type] ?? job.type}
+                        </span>
+                        {job.distanceM > 0 && (
+                          <span className="flex items-center gap-0.5 text-[10px] text-muted-foreground font-medium">
+                            <MapPin className="w-2.5 h-2.5 text-primary" />
+                            {formatDistanceMeters(job.distanceM, i18n.language)}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Quick apply buttons on card */}
+                      <div className="mt-2.5 pt-2 border-t border-border/50 flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          disabled={isApplied || isApplying}
+                          onClick={(e) => handleApply(job, e)}
+                          className={`flex-1 h-7 text-xs font-bold rounded-lg transition-all shadow-xs ${
+                            isApplied
+                              ? "bg-emerald-600 hover:bg-emerald-600 text-white cursor-default"
+                              : ""
+                          }`}
+                        >
+                          {isApplying ? (
+                            <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                          ) : isApplied ? (
+                            <span className="flex items-center gap-1">
+                              <Check className="w-3.5 h-3.5" /> {t("common:applied")}
+                            </span>
+                          ) : (
+                            t("quickApply:title")
+                          )}
+                        </Button>
+                        <Link
+                          href={`/jobs/${job.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="px-2.5 h-7 flex items-center justify-center text-[11px] font-bold text-foreground hover:text-primary rounded-lg bg-secondary hover:bg-secondary/80 transition-colors"
+                        >
+                          {t("common:viewDetails")}
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </motion.aside>
+
+      {/* ── Area Search & Neighbourhood Fallback Modal (MAP-006) ── */}
+      <AreaSearchModal
+        open={areaModalOpen}
+        onOpenChange={setAreaModalOpen}
+        onSelectLocation={handleSelectArea}
+        currentLabel={geocodedLabel || (userPos ? "Current GPS Location" : "Pune Central")}
+        isPermissionDenied={isPermissionDenied}
+        onRequestGps={handleRequestGps}
+        isLocatingGps={locating}
+      />
+
+      {/* ── 1-Tap Quick Apply Modal with Profile Snapshot (APP-005) ── */}
+      <QuickApplyModal
+        isOpen={Boolean(quickApplyJob)}
+        onClose={() => setQuickApplyJob(null)}
+        job={quickApplyJob}
+        onSuccess={(appliedJobId) => {
+          setAppliedJobIds((prev) => new Set(prev).add(appliedJobId));
+        }}
+      />
     </div>
   );
 }

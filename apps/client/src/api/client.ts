@@ -1,3 +1,5 @@
+import { getToken } from "../lib/api.js";
+
 const BASE_URL = "/api";
 
 export class ApiError extends Error {
@@ -14,9 +16,10 @@ export async function request<T>(
   path: string,
   options?: RequestInit
 ): Promise<T> {
-  const token = localStorage.getItem("jn_token");
+  const token = getToken();
 
   const res = await fetch(`${BASE_URL}${path}`, {
+    credentials: "include",
     ...options,
     headers: {
       "Content-Type": "application/json",

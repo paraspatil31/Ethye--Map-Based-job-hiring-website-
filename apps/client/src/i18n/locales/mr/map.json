@@ -1,0 +1,18 @@
+{
+  "searchPlaceholder": "परिसर किंवा लँडमार्क शोधा...",
+  "radius": "परिसर",
+  "radiusKm": "{{radius}} किमी",
+  "useMyLocation": "माझे लोकेशन वापरा",
+  "searchThisArea": "या भागात शोधा",
+  "changeLocation": "परिसर बदला",
+  "jobsFound_one": "जवळ {{count}} नोकरी सापडली",
+  "jobsFound_other": "जवळ {{count}} नोकऱ्या सापडल्या",
+  "noJobsTitle": "या भागात कोणतीही नोकरी सापडली नाही",
+  "noJobsSubtitle": "परिसर वाढवून पहा किंवा इतर श्रेणी निवडा",
+  "away": "{{distance}} अंतरावर",
+  "expandRadius": "परिसर वाढवा",
+  "sheetHandleAria": "नोकऱ्या पाहण्यासाठी खालून ओढा",
+  "rememberedLocation": "मागील निवडलेले लोकेशन",
+  "filterByJobType": "नोकरीचा प्रकार",
+  "filterByPay": "किमान मासिक पगार"
+}

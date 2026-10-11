@@ -8,10 +8,16 @@
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "clean": "rimraf apps/*/dist apps/*/node_modules packages/*/dist packages/*/node_modules node_modules",
     "typecheck:libs": "tsc --build",
-    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./apps/**\" --filter \"./scripts\" --if-present run typecheck"
+    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./apps/**\" --filter \"./scripts\" --if-present run typecheck",
+    "test": "pnpm -r --if-present run test",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test --grep @smoke",
+    "test:e2e:ui": "playwright test --ui",
+    "seed": "pnpm --filter @workspace/server seed"
   },
   "private": true,
   "devDependencies": {
+    "@playwright/test": "^1.64.0",
     "cross-env": "^7.0.3",
     "prettier": "^3.8.3",
     "rimraf": "^6.0.1",

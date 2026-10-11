@@ -1,18 +1,26 @@
 import { type Request, type Response, type NextFunction } from "express";
-import bcrypt from "bcryptjs";
 import { UserModel } from "../models/index.js";
 import { AppError } from "../middlewares/error.middleware.js";
 
-const SAFE_FIELDS = "-password";
+// Never expose password or live geolocation in user response DTOs
+const SAFE_FIELDS = "-password -geoLocation";
 
-export async function listUsers(
-  _req: Request,
+export async function getMe(
+  req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const users = await UserModel.find().select(SAFE_FIELDS).lean();
-    res.json({ users, total: users.length });
+    if (!req.auth?.userId) {
+      next(new AppError(401, "Authorisation required"));
+      return;
+    }
+    const userDoc = await UserModel.findById(req.auth.userId).select("-password");
+    if (!userDoc) {
+      next(new AppError(404, "User not found"));
+      return;
+    }
+    res.json(userDoc.toJSON());
   } catch (err) {
     next(err);
   }
@@ -24,78 +32,18 @@ export async function getUser(
   next: NextFunction
 ): Promise<void> {
   try {
-    const user = await UserModel.findById(req.params["id"])
-      .select(SAFE_FIELDS)
-      .lean();
-    if (!user) {
+    const targetId = req.params["id"];
+    // Account owner or admin check
+    if (req.auth?.userId !== targetId) {
+      next(new AppError(403, "Access restricted to account owner"));
+      return;
+    }
+    const userDoc = await UserModel.findById(targetId).select(SAFE_FIELDS);
+    if (!userDoc) {
       next(new AppError(404, "User not found"));
       return;
     }
-    res.json(user);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function createUser(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const { fullName, email, password, role, location, companyName, skills } =
-      req.body as {
-        fullName?: string;
-        email?: string;
-        password?: string;
-        role?: string;
-        location?: string;
-        companyName?: string;
-        skills?: string[];
-      };
-
-    if (!fullName || !email || !password || !role || !location) {
-      next(
-        new AppError(
-          400,
-          "fullName, email, password, role, and location are required"
-        )
-      );
-      return;
-    }
-
-    if (role !== "seeker" && role !== "recruiter") {
-      next(new AppError(400, 'role must be "seeker" or "recruiter"'));
-      return;
-    }
-
-    if (password.length < 8) {
-      next(new AppError(400, "Password must be at least 8 characters"));
-      return;
-    }
-
-    const hashed = await bcrypt.hash(password, 12);
-    const user = await UserModel.create({
-      fullName,
-      email,
-      password: hashed,
-      role,
-      location,
-      companyName,
-      skills: skills ?? [],
-    });
-
-    res.status(201).json({
-      _id: user._id,
-      fullName: user.fullName,
-      email: user.email,
-      role: user.role,
-      location: user.location,
-      companyName: user.companyName,
-      skills: user.skills,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-    });
+    res.json(userDoc.toJSON());
   } catch (err) {
     next(err);
   }
@@ -107,13 +55,21 @@ export async function updateUser(
   next: NextFunction
 ): Promise<void> {
   try {
+    const targetId = req.params["id"];
+    if (req.auth?.userId !== targetId) {
+      next(new AppError(403, "Access restricted to account owner"));
+      return;
+    }
+
     const allowed = [
       "fullName",
+      "phone",
       "location",
       "companyName",
       "jobTitle",
       "skills",
       "preferredRadius",
+      "preferredLanguage",
     ] as const;
     type AllowedKey = (typeof allowed)[number];
 
@@ -123,59 +79,18 @@ export async function updateUser(
       if (key in body) update[key] = body[key];
     }
 
-    const user = await UserModel.findByIdAndUpdate(
-      req.params["id"],
+    const userDoc = await UserModel.findByIdAndUpdate(
+      targetId,
       { $set: update },
       { new: true, runValidators: true }
-    )
-      .select(SAFE_FIELDS)
-      .lean();
+    ).select(SAFE_FIELDS);
 
-    if (!user) {
+    if (!userDoc) {
       next(new AppError(404, "User not found"));
       return;
     }
 
-    res.json(user);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function nearbySeekers(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const { latitude, longitude, radius = "25000" } = req.query as Record<string, string>;
-    const lat = parseFloat(latitude ?? "");
-    const lng = parseFloat(longitude ?? "");
-    const maxDistance = parseFloat(radius);
-
-    if (isNaN(lat) || isNaN(lng)) {
-      res.json({ seekers: [], total: 0 });
-      return;
-    }
-
-    try {
-      const seekers = await UserModel.aggregate([
-        {
-          $geoNear: {
-            near: { type: "Point" as const, coordinates: [lng, lat] },
-            distanceField: "distance",
-            maxDistance: isNaN(maxDistance) ? 25000 : maxDistance,
-            spherical: true,
-            query: { role: "seeker" },
-          },
-        },
-        { $limit: 200 },
-        { $project: { password: 0 } },
-      ]);
-      res.json({ seekers, total: seekers.length });
-    } catch {
-      res.json({ seekers: [], total: 0 });
-    }
+    res.json(userDoc.toJSON());
   } catch (err) {
     next(err);
   }
@@ -187,7 +102,13 @@ export async function deleteUser(
   next: NextFunction
 ): Promise<void> {
   try {
-    const user = await UserModel.findByIdAndDelete(req.params["id"]);
+    const targetId = req.params["id"];
+    if (req.auth?.userId !== targetId) {
+      next(new AppError(403, "Access restricted to account owner"));
+      return;
+    }
+
+    const user = await UserModel.findByIdAndDelete(targetId);
     if (!user) {
       next(new AppError(404, "User not found"));
       return;

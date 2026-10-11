@@ -47,3 +47,18 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Uploads (local storage)
+.uploads/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+apps/server/.env
+apps/client/.env
+
+# Test outputs and reports
+test-results/
+playwright-report/
+artifacts/playwright-report/

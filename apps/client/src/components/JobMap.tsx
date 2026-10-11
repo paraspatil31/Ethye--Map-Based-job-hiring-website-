@@ -2,6 +2,20 @@ import { useEffect, useState, useRef } from "react";
 import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { useNearbyJobs } from "../hooks/useNearbyJobs.js";
+import { formatJobSalary } from "../api/jobs.js";
+import { ClusteredJobMarkers, type ClusteredJob } from "./ClusteredJobMarkers.js";
+import {
+  getLastLocation,
+  checkGeolocationPermission,
+  saveLastLocation,
+  DEFAULT_FALLBACK_LOCATION,
+} from "../lib/locationStorage.js";
+
+const DEFAULT_CENTER: { lat: number; lng: number } = {
+  lat: DEFAULT_FALLBACK_LOCATION.lat,
+  lng: DEFAULT_FALLBACK_LOCATION.lng,
+};
 
 export interface CategoryLegendItem {
   name: string;
@@ -16,17 +30,7 @@ function categoryColor(name: string): string {
   return `hsl(${hash % 360}, 60%, 48%)`;
 }
 
-interface JobPin {
-  id: string;
-  title: string;
-  company: string;
-  category: string;
-  type: string;
-  salary: string;
-  lat: number;
-  lng: number;
-  color: string;
-}
+type JobPin = ClusteredJob;
 
 function makeJobIcon(color: string) {
   return L.divIcon({
@@ -67,68 +71,120 @@ function RecenterMap({ lat, lng }: { lat: number; lng: number }) {
   return null;
 }
 
+function InvalidateMapSize({ trigger }: { trigger?: unknown }) {
+  const map = useMap();
+  useEffect(() => {
+    map.invalidateSize();
+    const t1 = setTimeout(() => map.invalidateSize(), 100);
+    const t2 = setTimeout(() => map.invalidateSize(), 400);
+    const t3 = setTimeout(() => map.invalidateSize(), 800);
+
+    const container = map.getContainer();
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && container) {
+      ro = new ResizeObserver(() => {
+        map.invalidateSize();
+      });
+      ro.observe(container);
+    }
+
+    const handleResize = () => map.invalidateSize();
+    window.addEventListener("resize", handleResize);
+
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [map, trigger]);
+  return null;
+}
+
 interface JobMapProps {
   radius?: number;
   onCategoriesChange?: (cats: CategoryLegendItem[]) => void;
 }
 
 export default function JobMap({ radius = 25, onCategoriesChange }: JobMapProps) {
-  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
-  const [jobs, setJobs] = useState<JobPin[]>([]);
-  const [center] = useState<[number, number]>([37.7749, -122.4194]);
+  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(() => {
+    const saved = getLastLocation();
+    return saved ? { lat: saved.lat, lng: saved.lng } : null;
+  });
 
   useEffect(() => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => setUserPos({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => {},
-      { timeout: 8000, maximumAge: 60000 }
-    );
+    // MAP-006: Do NOT prompt GPS on page load!
+    // Non-intrusively check if permission was already granted in a past session
+    checkGeolocationPermission().then((perm) => {
+      if (perm === "granted" && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            setUserPos(coords);
+            saveLastLocation({
+              lat: coords.lat,
+              lng: coords.lng,
+              label: "Current GPS Location",
+              source: "gps",
+            });
+          },
+          () => {},
+          { timeout: 8000, maximumAge: 60000 }
+        );
+      }
+    });
   }, []);
 
+  const effectiveLat = userPos?.lat ?? DEFAULT_CENTER.lat;
+  const effectiveLng = userPos?.lng ?? DEFAULT_CENTER.lng;
+
+  const { jobs: rawJobs, categories: rawCats } = useNearbyJobs({
+    lat: effectiveLat,
+    lng: effectiveLng,
+    radiusKm: radius,
+  });
+
+  const jobs: JobPin[] = rawJobs
+    .filter((j) => {
+      const geo = j.geoLocation;
+      return (
+        (geo?.coordinates && geo.coordinates.length === 2) ||
+        (typeof j.latitude === "number" && typeof j.longitude === "number")
+      );
+    })
+    .map((j) => {
+      const cat = j.category || "Other";
+      const lat = j.geoLocation?.coordinates?.[1] ?? j.latitude!;
+      const lng = j.geoLocation?.coordinates?.[0] ?? j.longitude!;
+      return {
+        id: j._id,
+        title: j.title,
+        company: j.company,
+        category: cat,
+        type: j.type,
+        salary: formatJobSalary(j),
+        distanceM: j.distance ?? 0,
+        skills: j.skills ?? [],
+        posted: "Recently",
+        lat,
+        lng,
+        color: categoryColor(cat),
+        logo: j.company.slice(0, 2).toUpperCase(),
+      };
+    });
+
   useEffect(() => {
-    const lat = userPos?.lat ?? 37.7749;
-    const lng = userPos?.lng ?? -122.4194;
-    const radiusM = radius * 1000;
+    if (onCategoriesChange && rawCats.length > 0) {
+      const cats: CategoryLegendItem[] = rawCats.map((c) => ({
+        name: c.name,
+        color: categoryColor(c.name),
+      }));
+      onCategoriesChange(cats);
+    }
+  }, [rawCats, onCategoriesChange]);
 
-    fetch(`/api/jobs/nearby?latitude=${lat}&longitude=${lng}&radius=${radiusM}`)
-      .then((r) => r.json())
-      .then((data: { jobs?: Array<Record<string, unknown>>; categories?: Array<{ name: string; count: number }> }) => {
-        const pins: JobPin[] = (data.jobs ?? [])
-          .filter((j) => {
-            const geo = j["geoLocation"] as { coordinates?: [number, number] } | undefined;
-            return geo?.coordinates && geo.coordinates.length === 2;
-          })
-          .map((j) => {
-            const geo = j["geoLocation"] as { coordinates: [number, number] };
-            const cat = String(j["category"] ?? "General");
-            return {
-              id: String(j["_id"]),
-              title: String(j["title"] ?? ""),
-              company: String(j["company"] ?? ""),
-              category: cat,
-              type: String(j["type"] ?? ""),
-              salary: String(j["salary"] ?? ""),
-              lat: geo.coordinates[1],
-              lng: geo.coordinates[0],
-              color: categoryColor(cat),
-            };
-          });
-
-        setJobs(pins);
-
-        if (onCategoriesChange) {
-          const cats: CategoryLegendItem[] = (data.categories ?? []).map((c) => ({
-            name: c.name,
-            color: categoryColor(c.name),
-          }));
-          onCategoriesChange(cats);
-        }
-      })
-      .catch(() => {});
-  }, [userPos, radius]);
-
-  const mapCenter: [number, number] = userPos ? [userPos.lat, userPos.lng] : center;
+  const mapCenter: [number, number] = [effectiveLat, effectiveLng];
   const radiusMeters = radius * 1000;
 
   return (
@@ -142,9 +198,11 @@ export default function JobMap({ radius = 25, onCategoriesChange }: JobMapProps)
       style={{ width: "100%", height: "100%", position: "absolute", inset: 0, zIndex: 0 }}
       attributionControl={false}
     >
+      <InvalidateMapSize />
       <TileLayer
-        url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        attribution='&copy; OSM &copy; CARTO'
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        maxZoom={19}
       />
 
       {userPos && (
@@ -172,26 +230,17 @@ export default function JobMap({ radius = 25, onCategoriesChange }: JobMapProps)
       {!userPos && (
         <Marker position={mapCenter} icon={makeUserIcon()}>
           <Popup>
-            <div style={{ fontSize: 12, color: "#64748b" }}>Enable location to see nearby jobs</div>
+            <div style={{ fontSize: 12, color: "#64748b" }}>📍 Showing jobs in Pune area (Enable GPS for live location)</div>
           </Popup>
         </Marker>
       )}
 
-      {jobs.map((job) => (
-        <Marker key={job.id} position={[job.lat, job.lng]} icon={makeJobIcon(job.color)}>
-          <Popup>
-            <div style={{ minWidth: 160, fontFamily: "sans-serif" }}>
-              <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 2, color: "#0f172a" }}>{job.title}</div>
-              <div style={{ fontSize: 12, color: "#64748b", marginBottom: 4 }}>{job.company}</div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" as const, marginBottom: 4 }}>
-                <span style={{ fontSize: 11, background: "#f1f5f9", borderRadius: 4, padding: "2px 6px", color: "#475569" }}>{job.type}</span>
-                {job.salary && <span style={{ fontSize: 11, background: "#f1f5f9", borderRadius: 4, padding: "2px 6px", color: "#475569" }}>💰 {job.salary}</span>}
-              </div>
-              <div style={{ fontSize: 11, background: `${job.color}18`, color: job.color, borderRadius: 4, padding: "2px 6px", display: "inline-block" }}>{job.category}</div>
-            </div>
-          </Popup>
-        </Marker>
-      ))}
+      <ClusteredJobMarkers
+        jobs={jobs}
+        selectedId={null}
+        onSelectJob={() => {}}
+        makeJobIcon={(color) => makeJobIcon(color)}
+      />
     </MapContainer>
   );
 }

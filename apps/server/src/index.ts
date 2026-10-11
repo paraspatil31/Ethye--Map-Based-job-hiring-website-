@@ -1,14 +1,24 @@
 import "dotenv/config";
+import path from "path";
+import dotenv from "dotenv";
+dotenv.config({ path: path.resolve(process.cwd(), "apps/server/.env") });
+
 import app from "./app.js";
 import { connectDB } from "./config/database.js";
 import { logger } from "./lib/logger.js";
+import { loadAbuseConfig } from "./config/abuse.js";
 
-const rawPort = process.env["PORT"];
+// Validate abuse and security configuration (refuses to start in production if misconfigured)
+loadAbuseConfig();
 
-if (!rawPort) {
-  throw new Error("PORT environment variable is required but was not provided.");
+if (process.env["E2E_MODE"] === "true") {
+  if (process.env["NODE_ENV"] === "production") {
+    throw new Error("FATAL: E2E_MODE cannot be enabled when NODE_ENV=production.");
+  }
+  logger.warn("E2E_MODE enabled — mock auto-seed disabled, test fixtures and outbox enabled");
 }
 
+const rawPort = process.env["PORT"] ?? "8080";
 const port = Number(rawPort);
 
 if (Number.isNaN(port) || port <= 0) {
@@ -18,6 +28,15 @@ if (Number.isNaN(port) || port <= 0) {
 async function start() {
   try {
     await connectDB();
+    const { JobModel } = await import("./models/job.model.js");
+    const jobCount = await JobModel.countDocuments();
+    if (process.env["E2E_MODE"] !== "true" && jobCount < 20) {
+      logger.info({ jobCount }, "Populating database with mock jobs for clustering and map exploration...");
+      const { seedDatabase } = await import("./scripts/seed.js");
+      await seedDatabase();
+    }
+    const { sweepPendingJobAlerts } = await import("./services/alert-fanout.service.js");
+    void sweepPendingJobAlerts();
   } catch (err) {
     logger.warn(
       { err },

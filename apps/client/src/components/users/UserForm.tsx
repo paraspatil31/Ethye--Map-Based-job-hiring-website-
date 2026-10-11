@@ -91,7 +91,7 @@ export default function UserForm({ onSuccess }: UserFormProps) {
           <Label htmlFor="uf-location">Location</Label>
           <Input
             id="uf-location"
-            placeholder="San Francisco, CA"
+            placeholder="Pune, Maharashtra"
             value={form.location}
             onChange={(e) => set("location", e.target.value)}
             required

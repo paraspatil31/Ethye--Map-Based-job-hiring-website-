@@ -5,7 +5,10 @@ export class AppError extends Error {
   constructor(
     public readonly statusCode: number,
     message: string,
-    public readonly isOperational = true
+    public readonly code?: string,
+    public readonly retryAfterSeconds?: number,
+    public readonly isOperational = true,
+    public readonly missingFields?: string[]
   ) {
     super(message);
     this.name = "AppError";
@@ -25,9 +28,21 @@ export function errorMiddleware(
   _next: NextFunction
 ): void {
   if (err instanceof AppError) {
+    const errorObj: Record<string, unknown> = {
+      code: err.code || (err.statusCode === 429 ? "RATE_LIMITED" : "APP_ERROR"),
+      message: err.message,
+    };
+    if (err.retryAfterSeconds !== undefined) {
+      errorObj["retryAfterSeconds"] = err.retryAfterSeconds;
+      res.setHeader("Retry-After", err.retryAfterSeconds);
+    }
+    if (err.missingFields !== undefined) {
+      errorObj["missingFields"] = err.missingFields;
+    }
     res.status(err.statusCode).json({
       status: "error",
       message: err.message,
+      error: errorObj,
     });
     return;
   }
