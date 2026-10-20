@@ -43,7 +43,7 @@ router.get("/events", (req, res) => {
 
   let payload: AuthPayload;
   try {
-    payload = jwt.verify(token, secret) as AuthPayload;
+    payload = jwt.verify(token, secret, { algorithms: ["HS256"] }) as AuthPayload;
   } catch {
     res.status(401).json({ error: "Invalid or expired token" });
     return;

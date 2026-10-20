@@ -6,9 +6,12 @@ import {
   UserModel,
   ResumeAuditModel,
   computeProfileCompletion,
-  serializeSeekerProfile,
   type ISeekerProfile,
 } from "../models/index.js";
+import {
+  serializeSeekerProfile,
+  serializeSeekerProfileForEmployer,
+} from "../utils/serializers.js";
 import { AppError } from "../middlewares/error.middleware.js";
 import { getStorageService } from "../lib/storage.js";
 import {
@@ -183,7 +186,7 @@ export async function getSeekerProfileForEmployer(
     }
 
     // PRIV-001 & D2: Ensure no location, address, or internal fileKey fields are returned
-    res.json({ profile: serializeSeekerProfile(profile) });
+    res.json({ profile: serializeSeekerProfileForEmployer(profile) });
   } catch (err) {
     next(err);
   }

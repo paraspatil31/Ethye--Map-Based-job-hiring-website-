@@ -22,7 +22,7 @@ export function signAccessToken(
   return jwt.sign(
     { userId, tokenVersion, role, email, emailVerified },
     secret,
-    { expiresIn: "15m" }
+    { expiresIn: "15m", algorithm: "HS256" }
   );
 }
 

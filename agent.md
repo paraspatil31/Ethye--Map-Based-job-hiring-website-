@@ -114,3 +114,11 @@ Stop and ask the owner. Good questions are specific: *"For AUTH-001, which trans
 - SSE notifications are in-memory and unauthenticated (SEC-004).
 - Dashboards show fake data: seeker applications, notifications, recruiter jobs/applicants (APP-*).
 - The `.zip` export of this repo was flattened; real paths follow `README.md` project structure.
+
+## 14. AI Agent Safety Rules & Operational Boundary (SEC-006)
+- **Mandatory Reading:** Read `docs/agent-safety.md` for complete agent rules.
+- **Development Only:** Never connect to production databases or cloud resources.
+- **Approvals Required:** Human approval is strictly required before deleting files or data, rewriting history, force pushing, running migrations, or installing npm packages.
+- **Branch Work:** Always work on a feature/audit branch (e.g. `sec-006-audit`). Never push directly to `main`.
+- **Zero Raw Secrets:** Never output, print, or commit raw secret values.
+- **Future AI Requirements:** If adding in-app LLM/AI features, adhere strictly to the governance checklist in `docs/agent-safety.md` (rate limits, tool allow-lists, prompt injection defense, and spend caps).

@@ -7,6 +7,10 @@ import app from "./app.js";
 import { connectDB } from "./config/database.js";
 import { logger } from "./lib/logger.js";
 import { loadAbuseConfig } from "./config/abuse.js";
+import { validateEnv } from "./config/env.js";
+
+// Validate environment variables strictly before proceeding
+const env = validateEnv();
 
 // Validate abuse and security configuration (refuses to start in production if misconfigured)
 loadAbuseConfig();

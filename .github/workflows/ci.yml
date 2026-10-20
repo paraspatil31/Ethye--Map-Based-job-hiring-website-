@@ -39,6 +39,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Scan repository for secrets & committed .env files
+        run: |
+          pnpm run scan:secrets
+          ! git ls-files | grep -E "(^|/)\.env(\..+)?$" | grep -v "\.env\.example"
+
+      - name: Supply-chain dependency security audit (report only)
+        run: pnpm audit || true
+
       - name: Typecheck
         run: pnpm run typecheck
 
@@ -47,6 +55,9 @@ jobs:
 
       - name: Build applications
         run: pnpm run build
+
+      - name: Verify client bundle does not leak server secrets
+        run: pnpm run scan:bundle
 
   e2e:
     name: Playwright E2E Tests

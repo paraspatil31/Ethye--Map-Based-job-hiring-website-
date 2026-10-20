@@ -45,8 +45,15 @@ export class LocalStorageService implements IStorageService {
   }
 
   private resolvePath(key: string): string {
-    const sanitizedKey = key.replace(/\.\./g, "").replace(/^\/+/, "");
-    return path.join(this.baseDir, sanitizedKey);
+    if (key.includes("..")) {
+      throw new Error("Path traversal attempted");
+    }
+    const sanitizedKey = key.replace(/^\/+/, "");
+    const resolved = path.resolve(this.baseDir, sanitizedKey);
+    if (!resolved.startsWith(path.resolve(this.baseDir))) {
+      throw new Error("Path traversal attempted");
+    }
+    return resolved;
   }
 
   signToken(data: string): string {

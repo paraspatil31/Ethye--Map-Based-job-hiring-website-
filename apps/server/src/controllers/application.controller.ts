@@ -8,9 +8,12 @@ import {
   UserModel,
   SeekerProfileModel,
   ResumeAuditModel,
-  serializeApplicationForEmployer,
   type ApplicationStatus,
 } from "../models/index.js";
+import {
+  serializeApplicationForSeeker,
+  serializeApplicationForEmployer,
+} from "../utils/serializers.js";
 import { AppError } from "../middlewares/error.middleware.js";
 import { notifyUser, createAndSendNotification } from "../lib/notifications.js";
 import { consumeDailyCap, refundDailyCap } from "../lib/daily-cap.js";
@@ -274,7 +277,7 @@ export async function applyToJob(
 
     res.status(201).json({
       message: "Application submitted successfully",
-      application,
+      application: serializeApplicationForSeeker(application),
     });
   } catch (err) {
     if (capConsumed && seekerId) {
@@ -305,7 +308,8 @@ export async function getMyApplications(
       .sort({ createdAt: -1 })
       .lean();
 
-    res.json({ applications, total: applications.length });
+    const serialized = applications.map((app) => serializeApplicationForSeeker(app));
+    res.json({ applications: serialized, total: serialized.length });
   } catch (err) {
     next(err);
   }
@@ -332,7 +336,7 @@ export async function withdrawApplication(
     }
 
     if (application.status === "withdrawn") {
-      res.json({ message: "Application already withdrawn", application });
+      res.json({ message: "Application already withdrawn", application: serializeApplicationForSeeker(application) });
       return;
     }
 
@@ -353,7 +357,7 @@ export async function withdrawApplication(
 
     await application.save();
 
-    res.json({ message: "Application withdrawn successfully", application });
+    res.json({ message: "Application withdrawn successfully", application: serializeApplicationForSeeker(application) });
   } catch (err) {
     next(err);
   }
@@ -491,12 +495,11 @@ export async function updateApplicationStatus(
       jobId: import("../models/job.model.js").IJob;
     }>("jobId");
 
-    if (!application) {
+    if (!application || !application.jobId) {
       next(new AppError(404, "Application not found"));
       return;
     }
 
-    // Verify recruiter owns this job
     if (String(application.jobId.recruiter) !== recruiterId) {
       next(new AppError(403, "Access restricted to job listing owner"));
       return;
@@ -537,7 +540,10 @@ export async function updateApplicationStatus(
       });
     });
 
-    res.json({ message: "Status updated successfully", application });
+    res.json({
+      message: "Status updated successfully",
+      application: serializeApplicationForEmployer(application),
+    });
   } catch (err) {
     next(err);
   }

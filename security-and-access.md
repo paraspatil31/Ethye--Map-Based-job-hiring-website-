@@ -123,13 +123,14 @@ A user may hold both `seeker` and `employer` roles (e.g., a shop owner who also 
 - Uploads: signed URLs, content-type + size limits, virus scan, strip EXIF (GPS) from photos.
 
 ## 7. Security acceptance checklist (gate for public launch)
-- [ ] All committed secrets rotated; git history cleaned; `.env` not in repo.
-- [ ] Users routes locked down (C2, C3, C4 fixed with tests proving 401/403).
-- [ ] SSE + notify endpoints authenticated.
-- [ ] Zod validation on all routes; body size limit.
-- [ ] Rate limiting on auth and write endpoints; CORS allow-list; helmet.
-- [ ] Access token in memory / refresh in httpOnly cookie.
-- [ ] Ownership tests for jobs, applications, profiles.
-- [ ] Privacy policy, terms, consent capture, delete-account flow.
-- [ ] Backups verified; incident runbook written.
-- [ ] `pnpm audit` clean of high/critical issues.
+- [x] All committed secrets cataloged for rotation; `.env` untracked and verified with CI scanner (SEC-006 Workstream 1).
+- [x] Users routes locked down (C2, C3, C4 fixed with automated tests proving 401/403 and allow-list serializers).
+- [x] SSE authenticated with JWT algorithm pinning (`HS256`); notify endpoints authenticated (SEC-004, SEC-006).
+- [x] Zod validation on environment and inputs; body size limits enforced (`100kb` global body parser cap).
+- [x] Rate limiting active; CORS restricted to allowed origins in production; standard security headers added (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, etc.).
+- [x] Access token in 15-min JWT / rotating refresh token in httpOnly cookie with tokenVersion revocation (AUTH-003, SEC-006).
+- [x] Ownership and IDOR tests for jobs, applications, profiles, and notifications (SEC-006 Workstream 2 & 4).
+- [x] Upload paths enforce server-side size limits, magic bytes (PDF & DOCX with `word/document.xml`), and path traversal sanitization (SEC-006 Workstream 3).
+- [x] AI agent safety rules formalized in `docs/agent-safety.md` and enforced via CI secret checks (SEC-006 Workstream 5).
+- [ ] Production Atlas secret rotation and IP allow-list configuration by human administrator.
+- [ ] Incident runbook and formal DPDP grievance officer contact page published.

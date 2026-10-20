@@ -68,7 +68,7 @@ export async function requireAuth(
 
   let decoded: { userId?: string; tokenVersion?: number; role?: CanonicalRole };
   try {
-    decoded = jwt.verify(token, secret) as {
+    decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as {
       userId?: string;
       tokenVersion?: number;
       role?: CanonicalRole;

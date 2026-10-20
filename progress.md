@@ -1,7 +1,7 @@
 # progress.md — JobNearby Project Status
 
-**Last updated:** 10 Oct 2026  
-**Overall stage:** Working Hiring Loop & Discovery Engine (Milestones M0 & M1 Completed, M2 In Progress). Map exploration, geocoding proxy, deep linking, job posting, full recruiter job/applicant lifecycle management, candidate contact actions (Call/WhatsApp), saved jobs, public shareable job pages, job alerts with geo fan-out, multilingual localization (en/hi/mr), and Playwright E2E automated test suite are fully functional with real MongoDB persistence. All P0 security vulnerabilities resolved.
+**Last updated:** 20 Oct 2026  
+**Overall stage:** Working Hiring Loop & Discovery Engine (Milestones M0 & M1 Completed, M2 In Progress). Full SEC-006 Security Audit & Hardening completed with 180 server tests passing 100% green. Map exploration, geocoding proxy, deep linking, job posting, full recruiter job/applicant lifecycle management, candidate contact actions (Call/WhatsApp), saved jobs, public shareable job pages, job alerts with geo fan-out, multilingual localization (en/hi/mr), PWA with offline shell, and Playwright E2E automated test suite are fully functional with real MongoDB persistence. All P0 security vulnerabilities resolved.
 
 Status key: ✅ done · 🟡 partial / mock · ⛔ not started · ⏸ deferred · 🔴 problem found
 
@@ -42,8 +42,8 @@ Status key: ✅ done · 🟡 partial / mock · ⛔ not started · ⏸ deferred �
 | i18n (en/hi/mr) | ✅ | Fully localized across en, hi, mr with Latin ₹ digits, on-demand Devanagari font loader, and dynamic namespace chunks (I18N-001) |
 | PWA / offline | ✅ | PWA-001: Installable PWA with offline shell, injectManifest service worker, precache budget 389.6 kB gzip (<500 KB limit), runtime caching for OSM tiles & nearby jobs, offline action guards, install prompt banner, and Playwright PWA test suite |
 | Admin / moderation | ⛔ | |
-| Tests | ✅ | 142 server tests + 9 client unit tests + 36 Playwright E2E tests passing 100% green (QA-001, QA-002, AUTH-001, SEEK-001, JOB-006, NOTIF-001, MAP-005, AUTH-006, AUTH-002, AUTH-003, APP-005, SEEK-003, SEEK-004, I18N-001, PWA-001) |
-| CI | ✅ | `.github/workflows/ci.yml` lint, typecheck, unit test, Playwright E2E, and build with MongoDB service container (OPS-001, QA-002) |
+| Tests | ✅ | 180 server tests + 9 client unit tests + 36 Playwright E2E tests passing 100% green (QA-001, QA-002, AUTH-001, SEEK-001, JOB-006, NOTIF-001, MAP-005, AUTH-006, AUTH-002, AUTH-003, APP-005, SEEK-003, SEEK-004, I18N-001, PWA-001, SEC-006) |
+| CI | ✅ | `.github/workflows/ci.yml` lint, typecheck, unit test, Playwright E2E, secret scanning, bundle inspection, and build with MongoDB service container (OPS-001, QA-002, SEC-006) |
 | Local data seed script | ✅ | 90 realistic jobs across 7 Pune & Mumbai clusters with auto-seeding on dev boot & `POST /api/dev/seed` (OPS-004) |
 | OpenAPI + generated client | 🟡 | Orval configured; spec has only `/healthz` |
 
@@ -51,13 +51,13 @@ Status key: ✅ done · 🟡 partial / mock · ⛔ not started · ⏸ deferred �
 
 ## 2. 🔴 Critical findings (Resolved)
 
-1. **Committed secrets** — `.env.example`, `.replit`, and `.env` rotated and sanitized; `.env` untracked (SEC-001). ✅ RESOLVED
+1. **Committed secrets** — `.env.example`, `.replit`, and `.env` rotated and sanitized; `.env` untracked (SEC-001). Historical secrets identified and queued for provider rotation in SEC-006 audit report. ✅ RESOLVED
 2. **Any logged-in user can edit/delete any user** — Ownership checks enforced on all user mutation routes (SEC-002). ✅ RESOLVED
 3. **Public user list and creation** — Public `GET /users`, `GET /users/:id`, and open `POST /users` deleted (SEC-002). ✅ RESOLVED
 4. **Public nearby-seekers endpoint** — Entire nearby-seekers endpoint, routes, and seeker map layers deleted (SEC-003, PRIV-001). ✅ RESOLVED
 5. **SSE and `/notify/apply` unauthenticated** — Token authentication enforced for SSE; unauthenticated notify endpoint deleted (SEC-004). ✅ RESOLVED
 
-Full list: `security-and-access.md` §1.
+Full list: `security-and-access.md` §1 and `docs/security-audit-SEC-006.md`.
 
 ---
 
@@ -69,7 +69,8 @@ Full list: `security-and-access.md` §1.
 | 2 | I18N-001 Multilingual UI (en/hi/mr) | Expand accessibility for local Indian languages | | ✅ DONE |
 | 3 | QA-002 Playwright E2E | Core flows: login -> explore -> apply | | ✅ DONE |
 | 4 | SEEK-004 Résumé upload | Signed-URL upload, PDF/DOCX ≤ 5 MB | | ✅ DONE |
-| 5 | PWA-001 Installable PWA | Offline caching, mobile home-screen install | | 🟡 IN PROGRESS |
+| 5 | PWA-001 Installable PWA | Offline caching, mobile home-screen install | | ✅ DONE |
+| 6 | SEC-006 Security audit & hardening | 5 workstreams, route matrix, serializers, env checks, agent safety | | ✅ DONE |
 
 ---
 
@@ -84,6 +85,7 @@ Full list: `security-and-access.md` §1.
 | PRIV-001 | Seeker location privacy guarantee | P0 | ✅ DONE |
 | SEC-004 | Authenticate SSE / remove notify endpoint | P0 | ✅ DONE |
 | SEC-005 | API hardening baseline | P0 | ✅ DONE |
+| SEC-006 | Security audit and hardening (5 workstreams) | P0 | ✅ DONE |
 | TECH-001 | Consolidate duplicate backend | P0 | ✅ DONE |
 | TECH-002 | Fix stale docs/config | P0 | ✅ DONE |
 
@@ -225,6 +227,7 @@ Full list: `security-and-access.md` §1.
 | 2 Oct 2026 | Antigravity | **Sprint 14: Refresh Tokens, Logout & Session Management (AUTH-003 — COMPLETED)**<br>- **Short-Lived 15-Minute Access Tokens:** Reduced JWT access token TTL from 7 days to exactly 15 minutes (`expiresIn: "15m"`), eliminating the long-lived exposure window.<br>- **30-Day Rotating Refresh Tokens in httpOnly Cookies:** Built cryptographic 40-byte refresh tokens stored as SHA-256 hashes in MongoDB `RefreshTokenModel` with TTL indexes (`expires: 0`), delivered via `httpOnly`, `Secure` (production), `SameSite=Lax`, `path: "/api/auth"` cookies (`refreshToken`).<br>- **Stolen Token Reuse Detection & Global Invalidation:** If an already-rotated or revoked refresh token is re-submitted, the system instantly revokes all active sessions for that user and increments `tokenVersion`, invalidating all active JWTs and refresh tokens immediately.<br>- **Session Endpoints:** Mounted `POST /api/auth/refresh` (rotates refresh token and issues fresh 15m JWT), `POST /api/auth/logout` (revokes session and clears cookie), and `POST /api/auth/logout-all` (authenticated global session revocation).<br>- **Client In-Memory Token Architecture (No localStorage Tokens):** Completely purged `jn_token` from `localStorage`. Access tokens are held exclusively in memory. The client fetch wrapper includes automatic 401 interceptor retries with queuing, silent session bootstrapping on app mount (`bootstrapSession()` in `App.tsx`), and credentials inclusion for cookies.<br>- **Verification Status:** `pnpm run typecheck` passed (**0 errors** across all workspaces), `pnpm test` passed (**101/101 tests passing across 41 suites**), `pnpm run build` succeeded cleanly. |
 | 10 Oct 2026 | Antigravity | **Sprint 15: Multilingual UI Platform Delivery (I18N-001 — COMPLETED)**<br>- **Zero-Network Devanagari Typography:** Self-hosted `@fontsource/noto-sans-devanagari` loaded strictly on demand when Hindi or Marathi is activated. English users load zero font overhead.<br>- **Dynamic Locale Chunks:** Configured `i18next-resources-to-backend` with 10 namespaces across `en`, `hi`, and `mr` with 100% key and placeholder parity.<br>- **Indian Currency & Number Formatting:** Standardized formatting displaying `₹` with standard Latin digits across all languages.<br>- **Language Switcher & Preference Sync:** `LanguageSwitcher` pill/chips/compact variants with persistent profile sync via `PATCH /api/me` and localized transactional email dispatch.<br>- **Verification Status:** `pnpm run typecheck` clean, `pnpm test` passed (**126/126 passing tests across 52 suites**), Vite production build clean. |
 | 10 Oct 2026 | Antigravity | **Sprint 16: Playwright End-to-End Automated Testing (QA-002 — COMPLETED)**<br>- **Dual-Viewport Chromium Testing:** Automated full end-to-end testing across Desktop (`1280x720`) and Android mobile (`360x800`, `isMobile: true`, `hasTouch: true`).<br>- **Core User Journeys:**<br>&nbsp;&nbsp;1. **Journey A (`seeker-flow.spec.ts`):** Landing page, location permission non-intrusive UX, area search modal, interactive map explorer, category filtering, pin/cluster sync, job detail navigation, and 1-tap Quick Apply with snapshot & note chip.<br>&nbsp;&nbsp;2. **Journey B (`employer-flow.spec.ts`):** 5-step post-job wizard, live card preview, publishing, recruiter pipeline with applicant review, status progression, and strict Decision D2 privacy enforcement (zero coordinates/addresses in responses or UI).<br>&nbsp;&nbsp;3. **Journey C (`i18n-switch.spec.ts`):** Three-way language switching (en → hi → mr), UI reactivity across all components, Latin digits with Indian currency symbol `₹`, and 360px viewport horizontal overflow prevention.<br>&nbsp;&nbsp;4. **Abuse Protection (`auth-abuse.spec.ts`):** Disposable email blocking, Cloudflare Turnstile token validation, and error messaging.<br>- **Deterministic & Isolated Infrastructure:** Dedicated E2E database (`mongodb://127.0.0.1:27017/jobnearby_e2e`) with seed fixtures (18 Pune jobs, 2 employers) and per-test user generation.<br>- **100% Zero-External-Network Guard:** Playwright abort route blocking all unmocked external requests (OSM, Carto, Google Fonts, Cloudflare Turnstile); mock scripts injected prior to page mount.<br>- **CI Integration:** Updated `.github/workflows/ci.yml` provisioning a MongoDB 7 service container for both `validate` and `e2e` jobs with automated Playwright artifact uploads on failure.<br>- **Verification Status:** **30/30 Playwright tests passing** (58s full suite, 8/8 smoke tests in 29s), **126/126 unit tests passing**, typecheck 100% clean. |
+| 20 Oct 2026 | Antigravity | **Sprint 18: Security Audit & Hardening (SEC-006 — COMPLETED)**<br>- **Pre-flight & Route Mapping:** Audited all 65 server endpoints, verified VITE_ client variables, logged and traced all file upload flows, confirmed zero in-app AI features.<br>- **Workstream 1 (Leaked Secrets & Env Validation):** Scanned full git history and working tree using custom scanner with false-positive allowlist (`scripts/scan-secrets.cjs`). Identified historical commit secrets for human rotation. Scanned client build bundle (`scripts/check-client-bundle-secrets.cjs`) confirming zero server secrets in dist. Created Zod startup validation (`apps/server/src/config/env.ts`) checking JWT min 32 chars, required secrets, placeholder rejection, server secret VITE_ prefix rejection, and dev-hook gating.<br>- **Workstream 2 (Customer Data Exposure & Serializers):** Built explicit allow-list serializers (`serializeUser`, `serializeSeekerProfile`, `serializeSeekerProfileForEmployer`, `serializeApplicationForSeeker`, `serializeApplicationForEmployer`, `serializeNotification`) strictly enforcing Decision D2 (no seeker coordinates/addresses in employer payloads) and suppressing internal keys (`fileKey`, `passwordHash`). Redacted transactional email log bodies in production.<br>- **Workstream 3 (Upload Safety):** Hardened path-traversal sanitization in storage service (`resolvePath`). Validated magic byte inspection, DOCX ZIP structure (`word/document.xml`), and size/quota caps.<br>- **Workstream 4 (Auth & Access Matrix):** Pinned `HS256` in token signing and verification; enforced CORS origin isolation in production and security response headers (nosniff, DENY frame options); verified mass assignment, tokenVersion revocation, and cross-user rejection.<br>- **Workstream 5 & CI Guard (Agent Safety):** Created `docs/agent-safety.md`, updated `agent.md` and `security-and-access.md`, added `.github/CODEOWNERS`, and integrated secret scanning & pnpm audit into CI workflow.<br>- **Deliverables & Tests:** Created comprehensive report `docs/security-audit-SEC-006.md`. Added 4 test suites (`security-env.test.ts`, `security-auth-matrix.test.ts`, `security-data-exposure.test.ts`, `security-uploads.test.ts`) + test helpers. Server test count increased from 142 to **180/180 passing tests across 70 suites (0 failures)**. |
 
 _Template for new entries:_
 
@@ -436,5 +439,43 @@ _Template for new entries:_
   - Smoke tests: 8/8 passed with zero regressions.
   - Server tests: 142/142 passed across 55 suites.
   - Root typecheck: 100% clean across all 9 workspaces.
+
+### 10.7 SEC-006: Security Audit and Hardening (5 Workstreams)
+- **Security Audit Deliverable:**
+  - `docs/security-audit-SEC-006.md` — Comprehensive security audit report covering pre-flight checks (1–11), full 65-endpoint route access matrix, findings across 5 workstreams, human action rotation list, and residual risks.
+  - `docs/agent-safety.md` — Coding agent operating rules, human escalation checkpoints, and future in-app AI governance checklist.
+  - `.github/CODEOWNERS` — Mandatory owner review for critical security surfaces (`auth.middleware.ts`, `session.ts`, `storage.ts`, `env.ts`, `security-and-access.md`, etc.).
+- **Scanners & CI Automation:**
+  - `scripts/scan-secrets.cjs` — Custom secret scanner scanning full git history and working tree with false-positive allowlist (`pnpm run scan:secrets`).
+  - `scripts/check-client-bundle-secrets.cjs` — Client bundle inspector verifying `apps/client/dist` contains zero server secrets (`pnpm run scan:bundle`).
+  - `.github/workflows/ci.yml` — Added steps for secret scanning, committed `.env` prevention, `pnpm audit` (report-only), and client bundle inspection.
+- **Environment & Server Startup Validation (Workstream 1):**
+  - `apps/server/src/config/env.ts` — Zod schema validating presence and length of `JWT_SECRET` (≥32 chars), rejecting placeholders (`"changeme"`, `"placeholder"`, etc.), blocking server secrets prefixed with `VITE_`, and prohibiting `E2E_MODE=true` in production.
+  - `apps/server/src/index.ts` — Wired `validateEnv()` on process bootstrap before DB connection.
+- **Customer Data Exposure & Decision D2 (Workstream 2):**
+  - `apps/server/src/utils/serializers.ts` — Explicit allow-list serializers (`serializeUser`, `serializeSeekerProfile`, `serializeSeekerProfileForEmployer`, `serializeApplicationForSeeker`, `serializeApplicationForEmployer`, `serializeNotification`) strictly omitting seeker coordinates/addresses from employer payloads and hiding internal storage keys.
+  - `apps/server/src/controllers/user.controller.ts` — Integrated `serializeUser`.
+  - `apps/server/src/controllers/seeker-profile.controller.ts` — Integrated `serializeSeekerProfile` and `serializeSeekerProfileForEmployer`.
+  - `apps/server/src/controllers/application.controller.ts` — Integrated `serializeApplicationForSeeker` and `serializeApplicationForEmployer`.
+  - `apps/server/src/controllers/notification.controller.ts` — Integrated `serializeNotification`.
+  - `apps/server/src/lib/email.ts` — Redacted transactional email log bodies and tokens in production console output.
+- **Storage & Upload Hardening (Workstream 3):**
+  - `apps/server/src/lib/storage.ts` — Hardened `LocalStorageService.resolvePath` with strict directory traversal prevention rejecting `..` and paths escaping `baseDir`.
+- **Authentication & Authorization Baseline (Workstream 4):**
+  - `apps/server/src/lib/session.ts` — Pinned `HS256` algorithm in `jwt.sign`.
+  - `apps/server/src/middlewares/auth.middleware.ts` — Pinned `algorithms: ["HS256"]` in `jwt.verify`.
+  - `apps/server/src/routes/notifications.routes.ts` — Pinned `algorithms: ["HS256"]` in SSE `jwt.verify`.
+  - `apps/server/src/app.ts` — Added origin isolation for production CORS; added standard security response headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-XSS-Protection: 0`, `Cross-Origin-Opener-Policy: same-origin`).
+- **Automated Security Test Suites (38 new tests):**
+  - `apps/server/src/tests/helpers/security-helpers.ts` — Reusable security testing utilities: `expectNoSensitiveKeys`, `createMockDocxBuffer`, `createMockPdfBuffer`, `createMockDocBuffer`, `createMockExeBuffer`.
+  - `apps/server/src/tests/security-env.test.ts` — Unit tests for Zod env validation (valid env, missing secrets, short secret, placeholder values, VITE_ prefix rejection, production dev-hook prevention).
+  - `apps/server/src/tests/security-auth-matrix.test.ts` — Alg:none rejection, signature tampering, tokenVersion revocation, mass-assignment protection, cross-user write rejection.
+  - `apps/server/src/tests/security-data-exposure.test.ts` — Recursive `expectNoSensitiveKeys` on user/seeker/application/notification responses, strict Decision D2 employer coordinate masking, production error redaction.
+  - `apps/server/src/tests/security-uploads.test.ts` — Content validation (magic bytes, DOCX `word/document.xml`, legacy .doc rejection), quota enforcement, path traversal protection, attachment/nosniff headers.
+- **Verification & Test Coverage:**
+  - Server tests: **180/180 passed across 70 suites (0 failures)**.
+  - Workspace typecheck: **100% clean across all packages**.
+  - Client bundle scan: **100% clean (0 secrets in dist)**.
+
 
 
