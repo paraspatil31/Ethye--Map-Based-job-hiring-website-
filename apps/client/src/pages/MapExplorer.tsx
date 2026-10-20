@@ -6,6 +6,7 @@ import {
   Clock, IndianRupee, ChevronRight, ChevronUp, ChevronDown, X,
   Navigation2, Navigation, Loader2, Building2, Check, Share2, Compass,
   ShieldCheck, Sparkles, AlertCircle, AlertTriangle, FileText,
+  WifiOff,
 } from "lucide-react";
 import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
@@ -34,6 +35,7 @@ import {
   checkGeolocationPermission,
   DEFAULT_FALLBACK_LOCATION,
 } from "@/lib/locationStorage";
+import { useOnlineStatus } from "@/hooks/useOnlineStatus.js";
 
 /* ─── Types ─────────────────────────────────────────────────── */
 interface Job {
@@ -382,6 +384,17 @@ export default function MapExplorer() {
   const [categories, setCategories] = useState<CategoryCount[]>([]);
   const [totalJobs, setTotalJobs] = useState(0);
   const [loading, setLoading] = useState(false);
+  const { online, lastOnlineAt } = useOnlineStatus();
+
+  const savedResultsAgeText = useMemo(() => {
+    if (!lastOnlineAt) return t("common:savedResultsJustNow", "Saved results from just now");
+    const diffSec = Math.max(0, Math.floor((Date.now() - lastOnlineAt) / 1000));
+    if (diffSec < 60) return t("common:savedResultsJustNow", "Saved results from just now");
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return t("common:savedResultsFrom", { time: `${diffMin}m` });
+    const diffHr = Math.floor(diffMin / 60);
+    return t("common:savedResultsFrom", { time: `${diffHr}h` });
+  }, [lastOnlineAt, t]);
 
   // Application tracker
   const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
@@ -510,15 +523,17 @@ export default function MapExplorer() {
         setTotalJobs(res.totalJobs);
         setTruncated(Boolean(res.truncated));
       } catch {
-        setJobs([]);
-        setCategories([]);
-        setTotalJobs(0);
-        setTruncated(false);
+        if (online) {
+          setJobs([]);
+          setCategories([]);
+          setTotalJobs(0);
+          setTruncated(false);
+        }
       } finally {
         setLoading(false);
       }
     },
-    []
+    [online]
   );
 
   /* ── Fetch viewport jobs from MongoDB (Viewport Bounding Box Search) ── */
@@ -560,10 +575,12 @@ export default function MapExplorer() {
         } catch (err: unknown) {
           if ((err as Error)?.name === "AbortError") return;
           if (currentReqId === requestIdRef.current) {
-            setJobs([]);
-            setCategories([]);
-            setTotalJobs(0);
-            setTruncated(false);
+            if (online) {
+              setJobs([]);
+              setCategories([]);
+              setTotalJobs(0);
+              setTruncated(false);
+            }
           }
         } finally {
           if (currentReqId === requestIdRef.current) {
@@ -1219,6 +1236,15 @@ export default function MapExplorer() {
 
           {/* Job list on desktop */}
           <div className="flex-1 overflow-y-auto p-3 space-y-3 bg-secondary/20">
+            {!online && (
+              <div
+                data-testid="saved-results-timestamp"
+                className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400 font-medium flex items-center gap-2"
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>{savedResultsAgeText}</span>
+              </div>
+            )}
             {loading ? (
               <div className="py-20 text-center text-muted-foreground">
                 <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-primary opacity-60" />
@@ -1395,6 +1421,15 @@ export default function MapExplorer() {
 
         {/* ── Interactive Full Viewport Map ── */}
         <div data-testid="map-container" className="flex-1 relative w-full h-full min-h-0">
+          {!online && (
+            <div
+              data-testid="offline-map-overlay"
+              className="absolute top-4 left-4 right-4 z-[400] mx-auto max-w-sm rounded-xl bg-card/95 border border-border/80 p-2.5 shadow-md backdrop-blur-sm flex items-center gap-2 text-xs text-muted-foreground pointer-events-none"
+            >
+              <WifiOff className="w-4 h-4 text-amber-500 shrink-0" />
+              <span>{t("common:offlineMapNotice", "Map needs a connection. Showing saved jobs")}</span>
+            </div>
+          )}
           <MapContainer
             center={mapCenter}
             zoom={currentZoom}
@@ -1760,6 +1795,15 @@ export default function MapExplorer() {
 
         {/* Job cards list in bottom sheet */}
         <div className="flex-1 overflow-y-auto p-3 space-y-2.5 pb-8 overscroll-contain bg-secondary/20">
+          {!online && (
+            <div
+              data-testid="saved-results-timestamp-mobile"
+              className="px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5"
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>{savedResultsAgeText}</span>
+            </div>
+          )}
           {loading ? (
             <div className="py-16 text-center text-muted-foreground">
               <Loader2 className="w-7 h-7 mx-auto mb-2 animate-spin text-primary opacity-60" />

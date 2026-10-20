@@ -31,5 +31,19 @@
   "urgent": "Urgent",
   "select": "Select",
   "edit": "Edit",
-  "selected": "selected"
+  "selected": "selected",
+  "offlineBanner": "You're offline. Showing saved results",
+  "backOnlineToast": "Back online",
+  "offlineMapNotice": "Map needs a connection. Showing saved jobs",
+  "savedResultsFrom": "Saved results from {{time}} ago",
+  "savedResultsJustNow": "Saved results from just now",
+  "connectionRequired": "Connection required to submit",
+  "pwaInstallTitle": "Install JobNearby",
+  "pwaInstallDescription": "Fast job search and instant apply right from your home screen",
+  "pwaInstallButton": "Install App",
+  "pwaDismiss": "Not now",
+  "pwaIosHint": "Tap Share, then Add to Home Screen",
+  "pwaUpdateAvailable": "New version available",
+  "pwaReload": "Reload",
+  "pwaOfflineReady": "Ready to work offline"
 }

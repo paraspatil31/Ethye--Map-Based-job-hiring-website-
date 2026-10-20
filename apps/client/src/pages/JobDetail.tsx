@@ -20,6 +20,7 @@ import {
   Copy,
   AlertCircle,
   FileText,
+  WifiOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getUser } from "@/lib/api";
@@ -173,20 +174,42 @@ export default function JobDetail() {
   }
 
   if (error || !job) {
+    const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4">
-        <div className="w-14 h-14 rounded-full bg-rose-100 flex items-center justify-center text-rose-600 mb-4">
-          <AlertCircle className="w-7 h-7" />
+      <div data-testid="job-detail-offline-fallback" className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 text-center">
+        <div className={`w-14 h-14 rounded-full flex items-center justify-center mb-4 ${isOffline ? "bg-amber-100 text-amber-600" : "bg-rose-100 text-rose-600"}`}>
+          {isOffline ? <WifiOff className="w-7 h-7" /> : <AlertCircle className="w-7 h-7" />}
         </div>
-        <h2 className="text-xl font-bold text-slate-900 mb-2">{t("jobs:closedJob")}</h2>
-        <p className="text-sm text-muted-foreground text-center max-w-sm mb-6">
-          This job may have been filled, removed, or expired.
+        <h2 className="text-xl font-bold text-slate-900 mb-2">
+          {isOffline ? t("common:offlineBanner", "You're offline") : t("jobs:closedJob")}
+        </h2>
+        <p className="text-sm text-muted-foreground max-w-sm mb-6">
+          {isOffline
+            ? "This job has not been cached on your device yet. Reconnect to the internet to view details, or browse saved jobs."
+            : "This job may have been filled, removed, or expired."}
         </p>
-        <Link href="/explore">
-          <Button className="rounded-xl font-bold gap-2">
-            <ArrowLeft className="w-4 h-4" /> {t("common:back")}
-          </Button>
-        </Link>
+        <div className="flex items-center gap-3">
+          {isOffline && (
+            <Button
+              onClick={() => {
+                if (jobId) {
+                  setLoading(true);
+                  jobsApi.get(jobId).then(setJob).catch(() => {}).finally(() => setLoading(false));
+                }
+              }}
+              variant="outline"
+              className="rounded-xl font-bold gap-2"
+            >
+              {t("common:retry", "Retry")}
+            </Button>
+          )}
+          <Link href="/explore">
+            <Button className="rounded-xl font-bold gap-2">
+              <ArrowLeft className="w-4 h-4" /> {t("common:back")}
+            </Button>
+          </Link>
+        </div>
       </div>
     );
   }

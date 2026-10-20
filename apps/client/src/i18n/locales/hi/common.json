@@ -31,5 +31,19 @@
   "urgent": "तत्काल",
   "select": "चुनें",
   "edit": "बदलें",
-  "selected": "चुने गए"
+  "selected": "चुने गए",
+  "offlineBanner": "आप ऑफ़लाइन हैं। सहेजे गए परिणाम दिखाए जा रहे हैं",
+  "backOnlineToast": "वापस ऑनलाइन",
+  "offlineMapNotice": "मानचित्र के लिए इंटरनेट कनेक्शन आवश्यक है। सहेजी गई नौकरियां दिखाई जा रही हैं",
+  "savedResultsFrom": "{{time}} पहले के सहेजे गए परिणाम",
+  "savedResultsJustNow": "अभी-अभी के सहेजे गए परिणाम",
+  "connectionRequired": "सबमिट करने के लिए इंटरनेट कनेक्शन आवश्यक है",
+  "pwaInstallTitle": "JobNearby इंस्टॉल करें",
+  "pwaInstallDescription": "होम स्क्रीन से तुरंत नौकरी खोजें और त्वरित आवेदन करें",
+  "pwaInstallButton": "ऐप इंस्टॉल करें",
+  "pwaDismiss": "अभी नहीं",
+  "pwaIosHint": "शेयर पर टैप करें, फिर होम स्क्रीन पर जोड़ें",
+  "pwaUpdateAvailable": "नया संस्करण उपलब्ध है",
+  "pwaReload": "रीलोड करें",
+  "pwaOfflineReady": "ऑफ़लाइन काम करने के लिए तैयार"
 }

@@ -73,21 +73,31 @@ export function getToken(): string | null {
   );
 }
 
+import { clearAppCaches } from "./pwa.js";
+import { notifyNetworkFailure, notifyNetworkSuccess } from "./networkEvents.js";
+
 export function setToken(token: string | null): void {
   inMemoryToken = token;
 }
 
 async function request<T>(path: string, init?: RequestInit, isRetry = false): Promise<T> {
   const token = getToken();
-  const res = await fetch(`${BASE}${path}`, {
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init?.headers,
-    },
-    ...init,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init?.headers,
+      },
+      ...init,
+    });
+    notifyNetworkSuccess();
+  } catch (netErr) {
+    notifyNetworkFailure();
+    throw netErr;
+  }
 
   // Handle 401 and attempt automatic token refresh
   if (
@@ -291,6 +301,7 @@ export function clearSession() {
   setToken(null);
   localStorage.removeItem("jn_token");
   localStorage.removeItem("jn_user");
+  void clearAppCaches();
 }
 
 export function getUser(): AuthUser | null {

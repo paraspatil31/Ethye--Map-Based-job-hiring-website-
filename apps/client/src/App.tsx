@@ -20,6 +20,8 @@ import VerifyEmail from "@/pages/VerifyEmail";
 import ResetPassword from "@/pages/ResetPassword";
 import { bootstrapSession, getUser } from "@/lib/api";
 import { LanguagePromptBanner } from "@/components/LanguagePromptBanner";
+import { OfflineBanner } from "@/components/OfflineBanner";
+import { InstallPromptBanner } from "@/components/InstallPromptBanner";
 
 const queryClient = new QueryClient();
 
@@ -70,11 +72,13 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
+        <OfflineBanner />
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
           <Router />
         </WouterRouter>
         <Toaster />
         <LanguagePromptBanner />
+        <InstallPromptBanner />
       </TooltipProvider>
     </QueryClientProvider>
   );

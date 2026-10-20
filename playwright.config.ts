@@ -39,16 +39,28 @@ export default defineConfig({
   projects: [
     {
       name: "desktop",
+      testIgnore: /.*pwa\.spec\.ts/,
       use: {
         viewport: { width: 1280, height: 720 },
       },
     },
     {
       name: "mobile",
+      testIgnore: /.*pwa\.spec\.ts/,
       use: {
         viewport: { width: 360, height: 800 },
         isMobile: true,
         hasTouch: true,
+      },
+    },
+    {
+      name: "pwa",
+      testMatch: /.*pwa\.spec\.ts/,
+      use: {
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        serviceWorkers: "allow",
       },
     },
   ],

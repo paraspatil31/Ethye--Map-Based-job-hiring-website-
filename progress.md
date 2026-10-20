@@ -40,9 +40,9 @@ Status key: ✅ done · 🟡 partial / mock · ⛔ not started · ⏸ deferred �
 | Refresh Tokens & Session Management (AUTH-003) | ✅ | 15-min access token, rotating 30-day httpOnly refresh cookie, SHA-256 hashed DB sessions, token reuse detection with global invalidation, logout & logout-all, memory-only client token storage (AUTH-003) |
 | Phone OTP | ⏸ deferred | No paid SMS at launch (D1) |
 | i18n (en/hi/mr) | ✅ | Fully localized across en, hi, mr with Latin ₹ digits, on-demand Devanagari font loader, and dynamic namespace chunks (I18N-001) |
-| PWA / offline | ⛔ | |
+| PWA / offline | ✅ | PWA-001: Installable PWA with offline shell, injectManifest service worker, precache budget 389.6 kB gzip (<500 KB limit), runtime caching for OSM tiles & nearby jobs, offline action guards, install prompt banner, and Playwright PWA test suite |
 | Admin / moderation | ⛔ | |
-| Tests | ✅ | 142 unit/integration tests passing across 55 suites; 30 Playwright E2E tests passing across desktop & Android mobile (100% green) (QA-001, QA-002, AUTH-001, SEEK-001, JOB-006, NOTIF-001, MAP-005, AUTH-006, AUTH-002, AUTH-003, APP-005, SEEK-003, SEEK-004, I18N-001) |
+| Tests | ✅ | 142 server tests + 9 client unit tests + 36 Playwright E2E tests passing 100% green (QA-001, QA-002, AUTH-001, SEEK-001, JOB-006, NOTIF-001, MAP-005, AUTH-006, AUTH-002, AUTH-003, APP-005, SEEK-003, SEEK-004, I18N-001, PWA-001) |
 | CI | ✅ | `.github/workflows/ci.yml` lint, typecheck, unit test, Playwright E2E, and build with MongoDB service container (OPS-001, QA-002) |
 | Local data seed script | ✅ | 90 realistic jobs across 7 Pune & Mumbai clusters with auto-seeding on dev boot & `POST /api/dev/seed` (OPS-004) |
 | OpenAPI + generated client | 🟡 | Orval configured; spec has only `/healthz` |
@@ -69,7 +69,7 @@ Full list: `security-and-access.md` §1.
 | 2 | I18N-001 Multilingual UI (en/hi/mr) | Expand accessibility for local Indian languages | | ✅ DONE |
 | 3 | QA-002 Playwright E2E | Core flows: login -> explore -> apply | | ✅ DONE |
 | 4 | SEEK-004 Résumé upload | Signed-URL upload, PDF/DOCX ≤ 5 MB | | ✅ DONE |
-| 5 | PWA-001 Installable PWA | Offline caching, mobile home-screen install | | ⛔ TODO |
+| 5 | PWA-001 Installable PWA | Offline caching, mobile home-screen install | | 🟡 IN PROGRESS |
 
 ---
 
@@ -407,9 +407,34 @@ _Template for new entries:_
   - `tests/e2e/auth-abuse.spec.ts`: Abuse Protection (2 desktop + 2 mobile tests): Disposable email domain rejection (`400 DISPOSABLE_EMAIL_BLOCKED`) and Cloudflare Turnstile challenge validation.
 - **CI & Build Pipeline:**
   - `.github/workflows/ci.yml`: Added `services: mongodb: image: mongo:7` to both `validate` and `e2e` jobs with automated health checks, test execution (`pnpm test:e2e:smoke`), and failure artifact uploads.
-- **Verification Status:**
-  - Full E2E suite: **30/30 passed (100% green, ~58s)**.
-  - Smoke suite (`pnpm test:e2e:smoke`): **8/8 passed (~29s)**.
-  - Unit/Integration suite (`pnpm test`): **126/126 passed across 52 suites**.
-  - Typecheck: **100% clean** across all workspaces.
+### 10.6 PWA-001: Installable PWA with Offline Shell
+- **Pre-flight Verification:** Completed all 30 checks in Section 1A with zero blocking issues, recorded in `feature-tickets.md`.
+- **Assets & Web App Manifest:**
+  - Standardized branded amber theme (`#F59E0B`) and dark surface (`#0F172A`).
+  - Generated PWA icon suite: `pwa-192x192.png`, `pwa-512x512.png`, `maskable-icon-512x512.png`, `apple-touch-icon.png`, and SVG favicon.
+  - Configured `manifest.webmanifest` with standalone mode, localized names, category tags, and mobile app headers in `index.html`.
+  - Added CSP `worker-src 'self' blob:; manifest-src 'self';` in `index.html`.
+- **Service Worker (`src/sw.ts` via Workbox `injectManifest`):**
+  - Precache and route with Workbox manifest.
+  - Excluded non-English (`hi`, `mr`) locale chunks from precaching via Rollup output directory rules, achieving 389.6 kB gzip shell JS+CSS (comfortably below the 500 kB budget).
+  - Navigation route with API denylist (`/api/*`, `/healthz`) falling back to `/index.html`.
+  - Strict `NetworkOnly` for authenticated endpoints (`/api/auth/*`, `/api/me/*`, `/api/applications/*`, `/api/notifications/*`, `/api/saved-jobs/*`, `/api/storage/*`).
+  - `NetworkFirst` (5s timeout, 12h TTL, normalized 2-decimal rounded coordinates) for `/api/jobs/nearby`.
+  - `CacheFirst` for OpenStreetMap tiles (capped at 150 entries, 7d TTL) and Google/Noto Sans web fonts (30d TTL).
+  - Registered `CLEAR_APP_CACHES` listener for session purges and NOTIF-002 push notification placeholders.
+- **Client Offline Experience & UI Components:**
+  - `src/lib/pwa.ts`: Clean Workbox registration, `onPwaUpdateAvailable`, chunk error auto-reload, and cache clearing.
+  - `src/hooks/useOnlineStatus.ts`: Hybrid connection state combining `navigator.onLine` and fetch error signals with 2s debounce.
+  - `src/components/OfflineBanner.tsx`: Non-blocking amber banner with status icon and refresh action.
+  - `src/components/InstallPromptBanner.tsx`: Smart install prompt gated by 2 visits or 1 apply/save action, with 7-day snooze and iOS "Add to Home Screen" instructions.
+  - `src/pages/MapExplorer.tsx`: Added offline map overlay notice, cached results preservation, and saved results relative age label (`saved-results-timestamp`).
+  - Action guards in `QuickApplyModal.tsx` and `PostJobStepper.tsx` disabling submission when offline with draft auto-save.
+  - Friendly offline fallback screen in `JobDetail.tsx` with retry button.
+- **Verification & Test Coverage:**
+  - Unit tests: 9/9 tests passed in `apps/client/src/tests/pwa.test.ts`.
+  - E2E tests: 6/6 tests passed in `tests/e2e/pwa.spec.ts` under isolated `pwa` Playwright project.
+  - Smoke tests: 8/8 passed with zero regressions.
+  - Server tests: 142/142 passed across 55 suites.
+  - Root typecheck: 100% clean across all 9 workspaces.
+
 

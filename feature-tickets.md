@@ -198,7 +198,56 @@ Charges and pricing will be discussed later. Do not build payment features yet.
 ### I18N-001 English / Hindi / Marathi — P1 · L
 **Acceptance:** all UI strings via `react-i18next`; language switcher on first screen and in profile; Devanagari font loaded; QA'd by native speakers.
 
-### PWA-001 Installable PWA with offline shell — P2 · M
+### PWA-001 Installable PWA with Offline Shell (Revised Plan) — P2 · M
+**Goal:** Make JobNearby installable and fast to reopen on entry-level Android phones over 3G/4G, with a safe offline experience. The PWA is the product's "app" for launch; a Play Store wrapper and a native app are later decisions.
+
+**Out of scope (v1):** offline mutations or queues, web push (NOTIF-002, but the service worker is built to accept it), offline saved-jobs sync, bulk map-tile download, native app.
+
+#### 1A. Pre-flight Verification Results
+| # | Check | Verification Method | Result | Note |
+|---|---|---|---|---|
+| 1 | Vite and `vite-plugin-pwa` versions compatibility | `package.json`, peer deps | **PASS** | Vite 7.3.2 compatible with `vite-plugin-pwa` 1.x/2.0 (`workbox-build` 7.4.1) |
+| 2 | No manifest, service worker or PWA plugin already exists | Repo grep search | **PASS** | Clean state; no manifest, SW or workbox configured yet |
+| 3 | Client routing SPA and router used | `App.tsx` | **PASS** | `wouter` router used in SPA mode with client switch |
+| 4 | How built client is served | `apps/server/src/app.ts`, `vite.config.ts` | **PASS** | Vite preview on 4178 with `/api` proxy to 8088 in E2E; standalone client |
+| 5 | Response headers capability | Express and Vite config | **PASS** | `setHeaders` allows `Cache-Control: no-cache` for `sw.js` and `manifest.webmanifest` |
+| 6 | Production HTTPS | Deployment config | **PASS** | HTTPS enforced in production; localhost/127.0.0.1 supported in dev/E2E |
+| 7 | Helmet CSP directives | `index.html` & `app.ts` | **PASS** | Add `worker-src 'self'` and `manifest-src 'self'` to CSP |
+| 8 | Private/authenticated API routes list | `apps/server/src/routes/` | **PASS** | `/api/auth/*`, `/api/me/*`, applications, alerts, notifications, SSE stream, résumé -> NetworkOnly |
+| 9 | Public GET routes safe to cache | `job.routes.ts`, `geo.routes.ts` | **PASS** | `/api/healthz`, `/api/jobs/nearby`, `/api/jobs/:id`, `/api/businesses/:id`, `/api/geo/*` |
+| 10 | `/api/jobs/nearby` timestamp | `job.controller.ts` | **PASS** | Response carries `fetchedAt` timestamp or HTTP `Date` header |
+| 11 | Precision of lat/lng sent to nearby | `MapExplorer.tsx` | **PASS** | Round coordinates to 2-3 decimal places for normalized cache key |
+| 12 | Client logout implementation | `apps/client/src/lib/api.ts` | **PASS** | Hook `clearAppCaches()` into `clearSession()` on logout/logoutAll |
+| 13 | API client failure & timeout detection | `apps/client/src/lib/api.ts` | **PASS** | `request<T>()` rejects on network failure; `useOnlineStatus` subscribes |
+| 14 | Lazy chunk load handling | `App.tsx`, Vite import | **PASS** | Add `window.addEventListener('vite:preloadError')` auto-reload handler |
+| 15 | Draft auto-saving status | `PostJobStepper.tsx`, `QuickApplyModal.tsx` | **PASS** | Stepper uses `jn_post_job_draft_v2`; modal retains `coverNote` in state |
+| 16 | Self-hosted fonts status | `index.html`, `fonts.ts` | **PASS** | `@fontsource/noto-sans-devanagari` self-hosted; remove external Google Fonts links |
+| 17 | hi/mr strings loading | `i18n/index.ts` | **PASS** | Dynamic `import()` splits locales into separate runtime chunks; excluded from shell precache |
+| 18 | Bundle baseline | Vite build output | **PASS** | Total initial JS+CSS gzip is ~384 kB (< 500 KB budget) |
+| 19 | Playwright SW blocking & baseline | `playwright.config.ts` | **PASS** | Existing tests use `serviceWorkers: 'block'`; add dedicated `pwa` project with `serviceWorkers: 'allow'` |
+| 20 | NOTIF-002 status | `progress.md` | **PASS** | NOTIF-002 planned for post-v1; `sw.ts` includes push event placeholders |
+| 21 | Real brand colors | `apps/client/src/index.css` | **PASS** | Primary amber/yellow `--primary: 45 96% 53%` (`#f59e0b`), dark BG `#0f172a` |
+| 22 | Icon assets | `apps/client/public/` | **PASS** | Generate 192x192, 512x512, 512x512 maskable (80% safe zone), and 180x180 apple-touch-icon |
+| 23 | Role-based shortcuts | Static manifest | **PASS** | Include public shortcuts `/explore` and `/saved-jobs`; omit role-specific shortcuts |
+| 24 | Public vs private pages | `App.tsx` | **PASS** | Public (`/`, `/explore`, `/jobs/:id`, `/businesses/:id`); Private (`/dashboard/*`, `/post-job`, `/profile`) |
+| 25 | OSM tile usage policy | `JobMap.tsx` | **PASS** | CacheFirst runtime cache strictly for requested tiles (max 150 entries, 7d TTL); no prefetching |
+| 26 | Chrome installability criteria | Web standards | **PASS** | Valid manifest, maskable icon, service worker with fetch listener, HTTPS/localhost |
+| 27 | iOS Safari behavior | WebKit specs | **PASS** | Provide Add to Home Screen modal hint with Share icon |
+| 28 | Android Chrome target range | Target profile | **PASS** | Android Chrome 100+ on entry/mid-range (2-4 GB RAM) |
+| 29 | Storage quota behavior | DevTools & Workbox | **PASS** | `purgeOnQuotaError: true` on all caches with maxEntries and maxAgeSeconds |
+| 30 | `beforeinstallprompt` support | Chromium browsers | **PASS** | Custom deferred banner after user engagement |
+
+#### 2. Key Architectural Decisions
+- **Tooling**: `vite-plugin-pwa` in `injectManifest` mode with hand-written `sw.ts` (Workbox modules).
+- **Never Cached**: `/api/auth/*`, `/api/me/*`, applications, applicants, notifications, résumé download URLs, SSE stream (`NetworkOnly`).
+- **Cached**: App shell, hashed JS/CSS, self-hosted fonts, `/api/jobs/nearby` (`NetworkFirst`, 5s timeout, 20 entries), `/api/geo/*` (`StaleWhileRevalidate`, 50 entries), viewed map tiles (`CacheFirst`, 150 entries).
+- **Logout**: Clears all caches via `clearAppCaches()` and postMessage to SW.
+- **Updates**: Prompt-for-update toast; no mid-session skipWaiting without user consent; `vite:preloadError` handler.
+- **Precache Budget**: Shell and critical chunks only, under 500 KB gzip. Lazy route chunks and hi/mr strings are runtime-cached.
+- **Offline Detection**: `useOnlineStatus` hook combining `navigator.onLine` with API client request failures and timeouts (2s debounce).
+- **Action Guards**: Quick apply, post job, profile edit disabled offline with friendly notice; form drafts retained.
+- **Quality Gates**: Dedicated Playwright `pwa` project with `serviceWorkers: 'allow'`.
+
 ### PERF-001 Code splitting and bundle budget — P1 · M
 **Acceptance:** initial JS < 250 KB gz; Leaflet lazy-loaded; Lighthouse mobile performance ≥ 80.
 

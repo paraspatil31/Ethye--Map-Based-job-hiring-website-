@@ -31,5 +31,19 @@
   "urgent": "तात्काळ",
   "select": "निवडा",
   "edit": "बदला",
-  "selected": "निवडलेले"
+  "selected": "निवडलेले",
+  "offlineBanner": "तुम्ही ऑफलाइन आहात. सेव्ह केलेले निकाल दाखवले जात आहेत",
+  "backOnlineToast": "परत ऑनलाइन",
+  "offlineMapNotice": "नकाशासाठी इंटरनेट कनेक्शन आवश्यक आहे. सेव्ह केलेल्या नोकऱ्या दाखवल्या जात आहेत",
+  "savedResultsFrom": "{{time}} पूर्वीचे सेव्ह केलेले निकाल",
+  "savedResultsJustNow": "आत्ताचे सेव्ह केलेले निकाल",
+  "connectionRequired": "सबमिट करण्यासाठी इंटरनेट कनेक्शन आवश्यक आहे",
+  "pwaInstallTitle": "JobNearby इंस्टॉल करा",
+  "pwaInstallDescription": "होम स्क्रीनवरून त्वरित नोकरी शोधा आणि थेट अर्ज करा",
+  "pwaInstallButton": "अ‍ॅप इंस्टॉल करा",
+  "pwaDismiss": "नंतर",
+  "pwaIosHint": "शेअर वर टॅप करा, नंतर होम स्क्रीनवर जोडा",
+  "pwaUpdateAvailable": "नवीन आवृत्ती उपलब्ध आहे",
+  "pwaReload": "रीलोड करा",
+  "pwaOfflineReady": "ऑफलाइन काम करण्यास तयार"
 }
