@@ -1,9 +1,9 @@
 import { Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import "@fontsource/sora/400.css";
-import "@fontsource/sora/500.css";
-import "@fontsource/sora/600.css";
-import "@fontsource/sora/700.css";
+import "@fontsource/sora/latin-400.css";
+import "@fontsource/sora/latin-500.css";
+import "@fontsource/sora/latin-600.css";
+import "@fontsource/sora/latin-700.css";
 import "leaflet/dist/leaflet.css";
 import "./i18n/index.js";
 import App from "./App.js";

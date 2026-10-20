@@ -7,6 +7,8 @@
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui", "window-controls-overlay"],
+  "prefer_related_applications": false,
   "orientation": "any",
   "background_color": "#0F172A",
   "theme_color": "#F59E0B",
@@ -44,6 +46,13 @@
       "short_name": "Saved",
       "description": "View your saved job listings",
       "url": "/saved-jobs?source=pwa_shortcut",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Post a Job",
+      "short_name": "Post Job",
+      "description": "Post a local job listing in 2 minutes",
+      "url": "/post-job?source=pwa_shortcut",
       "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
     }
   ]

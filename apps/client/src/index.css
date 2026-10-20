@@ -443,4 +443,25 @@
   line-height: 1.35;
   text-transform: none !important;
 }
+
+/* PWA Standalone & Mobile App Enhancements */
+html, body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+}
+
+@media all and (display-mode: standalone) {
+  /* Prevent pull-to-refresh reload in standalone PWA window */
+  body {
+    -webkit-touch-callout: none;
+  }
+}
+
+/* Bottom spacing on mobile so content is never covered by PwaBottomNav */
+@media (max-width: 767px) {
+  main, [role="main"] {
+    padding-bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 
