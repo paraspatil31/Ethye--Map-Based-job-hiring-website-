@@ -327,7 +327,7 @@ function RecentJobsSection({ navigate }: { navigate: (p: string) => void }) {
                 </div>
 
                 {/* Card actions */}
-                <div className="pt-2 flex items-center gap-2.5">
+                <div className="mt-auto pt-4 border-t border-slate-100 flex items-center gap-2.5 w-full">
                   <Button
                     onClick={() => navigate(`/explore?search=${encodeURIComponent(job.title)}`)}
                     variant="outline"
@@ -337,7 +337,7 @@ function RecentJobsSection({ navigate }: { navigate: (p: string) => void }) {
                   </Button>
                   <Button
                     onClick={() => navigate(`/explore?search=${encodeURIComponent(job.title)}`)}
-                    className="flex-1 h-9 rounded-xl text-xs font-bold"
+                    className="flex-1 h-9 rounded-xl text-xs font-bold shadow-xs"
                   >
                     Quick Apply
                   </Button>
