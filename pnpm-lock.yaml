@@ -99,6 +99,9 @@ importers:
       '@fontsource/noto-sans-devanagari':
         specifier: ^5.3.0
         version: 5.3.0
+      '@fontsource/sora':
+        specifier: 5.1.0
+        version: 5.1.0
       '@types/leaflet':
         specifier: ^1.9.21
         version: 1.9.21
@@ -1384,6 +1387,9 @@ packages:
 
   '@fontsource/noto-sans-devanagari@5.3.0':
     resolution: {integrity: sha512-7khYmipS/5KAUUmrO1DKir8yL8XI00d0+ZE9BqbS8XF1jzObv6CpPOk3UeYxF+Pvi8bx9bBvprBCOcbx/eQWTQ==}
+
+  '@fontsource/sora@5.1.0':
+    resolution: {integrity: sha512-rcjKi18Y49yFDBPzgh2r2/Rv+hrJTGLhlouxYxc9CN1GPNZ+NyEqhrE2GNz/0LipcxTy2S7DhNXJpeJSLNpIeA==}
 
   '@gerrit0/mini-shiki@3.23.0':
     resolution: {integrity: sha512-bEMORlG0cqdjVyCEuU0cDQbORWX+kYCeo0kV1lbxF5bt4r7SID2l9bqsxJEM0zndaxpOUT7riCyIVEuqq/Ynxg==}
@@ -5809,6 +5815,8 @@ snapshots:
   '@fontsource/inter@5.1.0': {}
 
   '@fontsource/noto-sans-devanagari@5.3.0': {}
+
+  '@fontsource/sora@5.1.0': {}
 
   '@gerrit0/mini-shiki@3.23.0':
     dependencies:
