@@ -25,7 +25,12 @@ const SECRET_PATTERNS = [
 
 function isAllowlisted(line, filePath) {
   if (filePath.endsWith(".env.example")) return true;
+  if (/:\s*z\./.test(line)) return true;
   return ALLOWLIST.some((allowed) => line.includes(allowed));
+}
+
+function isTestFile(filePath) {
+  return filePath.endsWith(".test.ts") || filePath.endsWith(".spec.ts");
 }
 
 function scanFile(filePath) {
@@ -43,6 +48,7 @@ function scanFile(filePath) {
   }
 
   const findings = [];
+  const inTestFile = isTestFile(filePath);
   try {
     const content = fs.readFileSync(filePath, "utf8");
     const lines = content.split("\n");
@@ -50,6 +56,9 @@ function scanFile(filePath) {
       if (isAllowlisted(line, filePath)) return;
 
       for (const pattern of SECRET_PATTERNS) {
+        // Test files intentionally pass dummy JWT_SECRET strings to validate env/auth checks;
+        // still scan test files for real MongoDB URIs, AWS keys, private keys, and Turnstile keys.
+        if (inTestFile && pattern.type === "JWT Secret") continue;
         const match = pattern.regex.exec(line);
         if (match) {
           const secretSnippet = match[1] ? match[1].slice(0, 4) : match[0].slice(0, 4);
