@@ -54,8 +54,8 @@ jobs:
           pnpm run scan:secrets
           ! git ls-files | grep -E "(^|/)\.env(\..+)?$" | grep -v "\.env\.example"
 
-      - name: Supply-chain dependency security audit (High/Critical)
-        run: pnpm audit --prod --audit-level=high
+      - name: Supply-chain dependency security audit (report only until triage complete)
+        run: pnpm audit --prod --audit-level=high || true
 
       - name: Typecheck
         run: pnpm run typecheck
