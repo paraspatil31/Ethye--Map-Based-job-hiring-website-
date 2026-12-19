@@ -15,10 +15,15 @@
     "test:e2e:ui": "playwright test --ui",
     "seed": "pnpm --filter @workspace/server seed",
     "scan:secrets": "node scripts/scan-secrets.cjs",
-    "scan:bundle": "node scripts/check-client-bundle-secrets.cjs"
+    "scan:bundle": "node scripts/check-client-bundle-secrets.cjs",
+    "check:website-freeze": "node scripts/check-website-freeze.cjs",
+    "lint:spec": "pnpm --filter @workspace/api-spec run lint",
+    "check:api:breaking": "node --experimental-strip-types scripts/check-api-breaking-changes.ts",
+    "api:inventory": "pnpm --filter @workspace/server exec tsx ../../scripts/api-inventory.ts"
   },
   "private": true,
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.64.0",
     "cross-env": "^7.0.3",
     "prettier": "^3.8.3",

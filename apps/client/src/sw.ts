@@ -259,7 +259,7 @@ if (import.meta.env.VITE_SW_KILL === "true") {
     if (!event.data) return;
     try {
       const data = event.data.json();
-      const title = data.title || "JobNearby";
+      const title = data.title || "Ethye";
       const options: NotificationOptions = {
         body: data.body || "New update available",
         icon: "/pwa-192x192.png",

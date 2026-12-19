@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "JobNearby — Local Jobs & Hiring",
-  "short_name": "JobNearby",
-  "description": "Hyperlocal map-based job discovery and hiring platform for local retail, shops, restaurants, logistics, and services.",
+  "name": "Ethye — Local Shops, Offers & Jobs",
+  "short_name": "Ethye",
+  "description": "Hyperlocal local business hub for Navi Mumbai: discover nearby shops, live offers, and neighborhood jobs.",
   "lang": "en-IN",
   "start_url": "/?source=pwa",
   "scope": "/",

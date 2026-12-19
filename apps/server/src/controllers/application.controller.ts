@@ -20,6 +20,7 @@ import { consumeDailyCap, refundDailyCap } from "../lib/daily-cap.js";
 import { recordAbuse } from "../lib/abuse-log.js";
 import { abuseConfig } from "../config/abuse.js";
 import { getStorageService } from "../lib/storage.js";
+import { isJobPubliclyVisible } from "../utils/public-job-filter.js";
 
 /* ── Apply to a job ── */
 export async function applyToJob(
@@ -71,7 +72,7 @@ export async function applyToJob(
 
     const jobId = req.params["id"];
     const job = await JobModel.findById(jobId);
-    if (!job || !job.isActive) {
+    if (!job || !job.isActive || !isJobPubliclyVisible(job)) {
       next(new AppError(404, "Job listing not found or is no longer active"));
       return;
     }

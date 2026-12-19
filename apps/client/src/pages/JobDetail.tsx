@@ -105,7 +105,7 @@ export default function JobDetail() {
 
   const handleShare = async () => {
     const url = window.location.href;
-    const title = job ? `${job.title} at ${job.company}` : "Job on JobNearby";
+    const title = job ? `${job.title} at ${job.company}` : "Job on ethye";
     if (navigator.share) {
       try {
         await navigator.share({ title, text: `Check out this opening: ${title}`, url });
@@ -125,11 +125,11 @@ export default function JobDetail() {
     if (!job) return;
     const currentLng = i18n.language || "en";
     const url = `${window.location.origin}/jobs/${job._id || jobId}?lng=${currentLng}`;
-    let text = `Check out this job opening on JobNearby!\n*${job.title}* at *${job.company}*\nLocation: ${job.location}\nPay: ${formatJobSalary(job)}\n\nApply here: ${url}`;
+    let text = `Check out this job opening on ethye!\n*${job.title}* at *${job.company}*\nLocation: ${job.location}\nPay: ${formatJobSalary(job)}\n\nApply here: ${url}`;
     if (currentLng === "hi") {
-      text = `JobNearby पर यह नई नौकरी देखें!\n*${job.title}* (${job.company})\nस्थान: ${job.location}\nवेतन: ${formatJobSalary(job)}\n\nअप्लाई करें: ${url}`;
+      text = `ethye पर यह नई नौकरी देखें!\n*${job.title}* (${job.company})\nस्थान: ${job.location}\nवेतन: ${formatJobSalary(job)}\n\nअप्लाई करें: ${url}`;
     } else if (currentLng === "mr") {
-      text = `JobNearby वर ही नवीन नोकरी पहा!\n*${job.title}* (${job.company})\nठिकाण: ${job.location}\nपगार: ${formatJobSalary(job)}\n\nअप्लाय करा: ${url}`;
+      text = `ethye वर ही नवीन नोकरी पहा!\n*${job.title}* (${job.company})\nठिकाण: ${job.location}\nपगार: ${formatJobSalary(job)}\n\nअप्लाय करा: ${url}`;
     }
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
   };
@@ -235,7 +235,7 @@ export default function JobDetail() {
             <div className="w-6 h-6 rounded-md bg-primary/15 flex items-center justify-center text-primary">
               <MapPin className="w-3.5 h-3.5" strokeWidth={2.5} />
             </div>
-            <span className="font-extrabold text-sm tracking-tight">JobNearby</span>
+            <span className="font-extrabold text-sm tracking-tight">Ethye</span>
           </Link>
         </div>
 

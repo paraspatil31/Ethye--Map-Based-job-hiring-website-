@@ -3,17 +3,17 @@ import jwt from "jsonwebtoken";
 import { AppError } from "./error.middleware.js";
 import { UserModel } from "../models/user.model.js";
 import { BusinessModel } from "../models/business.model.js";
-import type { CanonicalRole } from "../utils/role.js";
+import type { CanonicalRole, StoredRole } from "../utils/role.js";
 
 export interface ReqUser {
   id: string;
   userId: string;
-  roles: CanonicalRole[];
-  activeRole: CanonicalRole;
+  roles: StoredRole[];
+  activeRole: StoredRole;
   email: string;
   emailVerified: boolean;
   tokenVersion: number;
-  status: "active" | "banned";
+  status: "active" | "suspended" | "banned";
   fullName?: string;
   phone?: string;
   companyName?: string;
@@ -31,9 +31,9 @@ export interface ReqUser {
 
 export interface AuthPayload {
   userId: string;
-  role: CanonicalRole;
-  roles?: CanonicalRole[];
-  activeRole?: CanonicalRole;
+  role: StoredRole;
+  roles?: StoredRole[];
+  activeRole?: StoredRole;
   email?: string;
   emailVerified?: boolean;
   tokenVersion?: number;
@@ -95,27 +95,25 @@ export async function requireAuth(
       return;
     }
 
-    if (userDoc.status === "banned") {
+    if (userDoc.status === "banned" || userDoc.status === "suspended") {
       next(new AppError(403, "Account is suspended"));
       return;
     }
 
     // Check token revocation: if tokenVersion in payload is less than DB tokenVersion
-    if (
-      decoded.tokenVersion !== undefined &&
-      userDoc.tokenVersion !== undefined &&
-      decoded.tokenVersion < userDoc.tokenVersion
-    ) {
+    const tokenVersion = decoded.tokenVersion ?? 0;
+    const dbTokenVersion = userDoc.tokenVersion ?? 0;
+    if (tokenVersion < dbTokenVersion) {
       next(new AppError(401, "Token has been revoked"));
       return;
     }
 
-    const resolvedRoles: CanonicalRole[] =
+    const resolvedRoles: StoredRole[] =
       Array.isArray(userDoc.roles) && userDoc.roles.length > 0
-        ? userDoc.roles
+        ? (userDoc.roles as StoredRole[])
         : [userDoc.activeRole || "seeker"];
 
-    const resolvedActiveRole: CanonicalRole =
+    const resolvedActiveRole: StoredRole =
       userDoc.activeRole && resolvedRoles.includes(userDoc.activeRole)
         ? userDoc.activeRole
         : resolvedRoles[0] || "seeker";
@@ -162,19 +160,102 @@ export const authenticate = requireAuth;
  * Capability-based role check: passes if user's roles array includes the target role.
  * Does not check activeRole so multi-tab use is smooth.
  */
-export function requireRole(role: CanonicalRole) {
+export function requireRole(role: StoredRole | CanonicalRole) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const roles = req.user?.roles || req.auth?.roles;
     if (!roles) {
       next(new AppError(401, "Authorisation required"));
       return;
     }
-    if (!roles.includes(role)) {
+    if (!roles.includes(role as StoredRole)) {
       next(new AppError(403, `Access restricted to ${role}s`));
       return;
     }
     next();
   };
+}
+
+/**
+ * Strict admin middleware (ADMIN-001):
+ * Loads user from DB per request, requires roles to include 'admin', status === 'active', valid tokenVersion.
+ * Non-admins receive 403 Forbidden. Unauthenticated receive 401 Unauthorized.
+ */
+export async function requireAdmin(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  const roles = req.user?.roles || req.auth?.roles;
+  if (!roles || !req.user) {
+    next(new AppError(401, "Admin authentication required"));
+    return;
+  }
+
+  if (!roles.includes("admin")) {
+    next(new AppError(403, "Access restricted to platform administrators"));
+    return;
+  }
+
+  if (req.user.status !== "active") {
+    next(new AppError(403, "Admin account is not active"));
+    return;
+  }
+
+  next();
+}
+
+/**
+ * Re-authentication check for destructive administrative actions (ADMIN-001 §5.1):
+ * Verifies that the administrator has authenticated or re-authenticated recently (within 15 minutes).
+ * Accepts re-auth token in header `X-Admin-Reauth` or valid recent re-auth cookie.
+ */
+export function requireRecentReauth(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): void {
+  const reauthToken =
+    (req.headers["x-admin-reauth"] as string) || req.cookies?.["admin_reauth"];
+
+  if (!reauthToken) {
+    next(
+      new AppError(
+        403,
+        "Recent re-authentication required for destructive action",
+        "REAUTH_REQUIRED"
+      )
+    );
+    return;
+  }
+
+  const secret = process.env["JWT_SECRET"];
+  if (!secret) {
+    next(new AppError(500, "Server misconfiguration"));
+    return;
+  }
+
+  try {
+    const decoded = jwt.verify(reauthToken, secret, { algorithms: ["HS256"] }) as {
+      userId?: string;
+      action?: string;
+      iat?: number;
+    };
+
+    if (!decoded.userId || decoded.userId !== req.user?.id) {
+      next(new AppError(403, "Invalid re-authentication credentials", "REAUTH_REQUIRED"));
+      return;
+    }
+
+    // Token must be under 15 minutes old
+    if (decoded.iat && Date.now() / 1000 - decoded.iat > 15 * 60) {
+      next(new AppError(403, "Re-authentication session expired", "REAUTH_REQUIRED"));
+      return;
+    }
+
+    next();
+  } catch {
+    next(new AppError(403, "Re-authentication required", "REAUTH_REQUIRED"));
+  }
 }
 
 /**

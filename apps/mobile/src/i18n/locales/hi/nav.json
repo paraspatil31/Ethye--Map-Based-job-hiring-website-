@@ -1,0 +1,17 @@
+{
+  "findJobs": "नौकरियां खोजें",
+  "postJob": "नौकरी पोस्ट करें",
+  "dashboard": "डैशबोर्ड",
+  "myApplications": "मेरे आवेदन",
+  "savedJobs": "सेव की गई नौकरियां",
+  "jobAlerts": "जॉब अलर्ट्स",
+  "profile": "प्रोफाइल",
+  "signIn": "साइन इन",
+  "signOut": "लॉग आउट",
+  "switchRole": "रोल बदलें",
+  "seekerMode": "जॉब सीकर",
+  "employerMode": "नियोक्ता (हायर करें)",
+  "language": "भाषा",
+  "switchLanguage": "भाषा बदलें",
+  "exploreMap": "नक्शे पर खोजें"
+}

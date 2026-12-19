@@ -5,7 +5,7 @@ import { NotificationModel, type INotification, type NotificationType } from "..
 export type Subscriber = {
   id: string;
   userId: string;
-  role: "seeker" | "recruiter";
+  role: string;
   res: Response;
 };
 
@@ -14,7 +14,7 @@ const subscribers: Subscriber[] = [];
 export function addSubscriber(
   id: string,
   userId: string,
-  role: "seeker" | "recruiter",
+  role: string,
   res: Response
 ) {
   subscribers.push({ id, userId, role, res });
@@ -99,4 +99,22 @@ export function broadcast(role: string | null, event: string, data: unknown) {
 
 export function countSubscribers() {
   return subscribers.length;
+}
+
+export function closeUserStreams(userId: string): number {
+  let closed = 0;
+  for (let i = subscribers.length - 1; i >= 0; i--) {
+    const sub = subscribers[i];
+    if (sub.userId === userId) {
+      try {
+        sub.res.write(`event: error\ndata: ${JSON.stringify({ error: "ACCOUNT_SUSPENDED" })}\n\n`);
+        sub.res.end();
+      } catch {
+        // ignore write/end errors
+      }
+      subscribers.splice(i, 1);
+      closed++;
+    }
+  }
+  return closed;
 }

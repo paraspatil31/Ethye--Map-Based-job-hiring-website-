@@ -109,11 +109,42 @@ export async function deleteUser(
       return;
     }
 
-    const user = await UserModel.findByIdAndDelete(targetId);
+    const user = await UserModel.findById(targetId);
     if (!user) {
       next(new AppError(404, "User not found"));
       return;
     }
+
+    // Cascade deletions for complete erasure
+    const {
+      RefreshTokenModel,
+      DeviceModel,
+      JobAlertModel,
+      SavedJobModel,
+      NotificationModel,
+      SeekerProfileModel,
+      ApplicationModel,
+      JobModel,
+    } = await import("../models/index.js");
+
+    await Promise.all([
+      RefreshTokenModel.deleteMany({ userId: targetId }),
+      DeviceModel.deleteMany({ userId: targetId }),
+      JobAlertModel.deleteMany({ userId: targetId }),
+      SavedJobModel.deleteMany({ userId: targetId }),
+      NotificationModel.deleteMany({ userId: targetId }),
+      SeekerProfileModel.deleteMany({ userId: targetId }),
+      ApplicationModel.updateMany(
+        { seekerId: targetId },
+        { $set: { status: "withdrawn", note: "[Withdrawn — Account deleted]" } }
+      ),
+      JobModel.updateMany(
+        { recruiterId: targetId, status: "active" },
+        { $set: { status: "paused" } }
+      ),
+      UserModel.findByIdAndDelete(targetId),
+    ]);
+
     res.json({ message: "User deleted successfully" });
   } catch (err) {
     next(err);

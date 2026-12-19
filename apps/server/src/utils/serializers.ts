@@ -296,3 +296,131 @@ export function serializeNotification(notif: any): Record<string, unknown> | nul
     updatedAt: raw.updatedAt,
   };
 }
+
+/**
+ * ADMIN SERIALIZERS (ADMIN-001 Section 5.6 & 8)
+ * Strict allow-listing: NO seeker coordinates/addresses, NO resume text/fileKey,
+ * NO password hashes, NO TOTP secrets, NO auth tokens.
+ */
+
+export function serializeAdminUser(user: any): Record<string, unknown> | null {
+  if (!user) return null;
+  const raw = typeof user.toObject === "function" ? user.toObject() : { ...user };
+  const id = raw._id ? String(raw._id) : raw.id ? String(raw.id) : undefined;
+
+  return {
+    id,
+    _id: id,
+    fullName: raw.fullName || "",
+    email: raw.email || "",
+    emailVerified: Boolean(raw.emailVerified),
+    phone: raw.phone || undefined,
+    roles: Array.isArray(raw.roles) ? raw.roles : [raw.activeRole || "seeker"],
+    activeRole: raw.activeRole || "seeker",
+    status: raw.status || "active",
+    moderation: raw.moderation
+      ? {
+          reasonCode: raw.moderation.reasonCode,
+          note: raw.moderation.note,
+          by: raw.moderation.by ? String(raw.moderation.by) : undefined,
+          at: raw.moderation.at,
+          until: raw.moderation.until,
+        }
+      : undefined,
+    companyName: raw.companyName || undefined,
+    jobTitle: raw.jobTitle || undefined,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
+export function serializeAdminJob(job: any): Record<string, unknown> | null {
+  if (!job) return null;
+  const raw = typeof job.toObject === "function" ? job.toObject() : { ...job };
+  const id = raw._id ? String(raw._id) : raw.id ? String(raw.id) : undefined;
+
+  return {
+    id,
+    _id: id,
+    title: raw.title || "",
+    description: raw.description || "",
+    employerId: raw.employerId ? String(raw.employerId) : undefined,
+    companyName: raw.companyName || "",
+    businessName: raw.businessName || undefined,
+    category: raw.category || "",
+    jobType: raw.jobType || "",
+    salary: raw.salary || undefined,
+    status: raw.status,
+    moderationStatus: raw.moderationStatus || "clean",
+    moderation: raw.moderation
+      ? {
+          reasonCode: raw.moderation.reasonCode,
+          note: raw.moderation.note,
+          by: raw.moderation.by ? String(raw.moderation.by) : undefined,
+          at: raw.moderation.at,
+          previousStatus: raw.moderation.previousStatus,
+        }
+      : undefined,
+    scamScore: raw.scamScore ?? 0,
+    scamFlags: Array.isArray(raw.scamFlags) ? raw.scamFlags : [],
+    autoFlaggedReason: raw.autoFlaggedReason || undefined,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
+export function serializeAdminReport(report: any): Record<string, unknown> | null {
+  if (!report) return null;
+  const raw = typeof report.toObject === "function" ? report.toObject() : { ...report };
+  const id = raw._id ? String(raw._id) : raw.id ? String(raw.id) : undefined;
+
+  return {
+    id,
+    _id: id,
+    targetType: raw.targetType || "job",
+    targetId: raw.targetId ? String(raw.targetId) : undefined,
+    jobId: raw.jobId ? String(raw.jobId) : undefined,
+    reason: raw.reason,
+    details: raw.details || "",
+    status: raw.status || "open",
+    reporterId: raw.reporterId ? String(raw.reporterId) : undefined,
+    claimedBy: raw.claimedBy ? String(raw.claimedBy) : undefined,
+    claimedAt: raw.claimedAt,
+    version: raw.version ?? 0,
+    resolution: raw.resolution
+      ? {
+          action: raw.resolution.action,
+          reasonCode: raw.resolution.reasonCode,
+          note: raw.resolution.note,
+          by: raw.resolution.by ? String(raw.resolution.by) : undefined,
+          at: raw.resolution.at,
+          auditLogId: raw.resolution.auditLogId ? String(raw.resolution.auditLogId) : undefined,
+        }
+      : undefined,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
+export function serializeAdminAuditLog(entry: any): Record<string, unknown> | null {
+  if (!entry) return null;
+  const raw = typeof entry.toObject === "function" ? entry.toObject() : { ...entry };
+  const id = raw._id ? String(raw._id) : raw.id ? String(raw.id) : undefined;
+
+  return {
+    id,
+    _id: id,
+    actorId: raw.actorId ? String(raw.actorId) : undefined,
+    actorEmail: raw.actorEmail,
+    action: raw.action,
+    targetType: raw.targetType,
+    targetId: raw.targetId ? String(raw.targetId) : undefined,
+    before: raw.before,
+    after: raw.after,
+    reasonCode: raw.reasonCode,
+    note: raw.note,
+    ip: raw.ip,
+    userAgent: raw.userAgent,
+    createdAt: raw.createdAt,
+  };
+}

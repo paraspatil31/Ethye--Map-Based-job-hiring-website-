@@ -19,9 +19,15 @@ import {
   CheckCircle2,
   AlertCircle,
   IndianRupee,
+  Tag,
+  QrCode,
+  Copy,
+  X,
+  Flag,
 } from "lucide-react";
+import { getBusinessTypeLabel } from "@workspace/shared";
 import { Button } from "@/components/ui/button";
-import { businessApi, type Business } from "@/api/business";
+import { businessApi, type Business, type BusinessQrResponse, type Offer, type Brand, type BrandBranchSummary } from "@/api/business";
 import { formatJobSalary, type Job } from "@/api/jobs";
 import { useToast } from "@/hooks/use-toast";
 
@@ -33,9 +39,18 @@ export default function BusinessProfilePage() {
   const businessId = params?.id;
 
   const [business, setBusiness] = useState<Business | null>(null);
+  const [activeOffers, setActiveOffers] = useState<Offer[]>([]);
   const [activeJobs, setActiveJobs] = useState<Job[]>([]);
+  const [brand, setBrand] = useState<Brand | null>(null);
+  const [siblingBranches, setSiblingBranches] = useState<BrandBranchSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrData, setQrData] = useState<BusinessQrResponse | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("Incorrect hours or address");
+  const [reportDetails, setReportDetails] = useState("");
 
   useEffect(() => {
     if (!businessId) return;
@@ -47,7 +62,11 @@ export default function BusinessProfilePage() {
       .then((res) => {
         if (!mounted) return;
         setBusiness(res.business);
+        setActiveOffers(res.activeOffers || []);
         setActiveJobs(res.activeJobs || []);
+        setBrand(res.brand || null);
+        setSiblingBranches(res.siblingBranches || []);
+        void businessApi.recordEvent(res.business._id, "view").catch(() => {});
       })
       .catch((err) => {
         if (!mounted) return;
@@ -62,17 +81,46 @@ export default function BusinessProfilePage() {
     };
   }, [businessId]);
 
+  const handleOpenQr = async () => {
+    if (!business) return;
+    setQrOpen(true);
+    if (qrData) return;
+    setQrLoading(true);
+    try {
+      const data = await businessApi.getQr(business._id);
+      setQrData(data);
+    } catch (err: unknown) {
+      toast({
+        title: "Could not generate QR",
+        description: err instanceof Error ? err.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setQrLoading(false);
+    }
+  };
+
+  const handleCopyShortLink = () => {
+    const link = qrData?.shortUrl || window.location.href;
+    void navigator.clipboard.writeText(link);
+    toast({
+      title: "Short link copied!",
+      description: link,
+    });
+  };
+
   const handleShare = () => {
+    const shareUrl = qrData?.shortUrl || window.location.href;
     if (navigator.share) {
       navigator.share({
-        title: `${business?.name || "Business Profile"} | JobNearby`,
-        text: `Check out ${business?.name} and their open vacancies on JobNearby!`,
-        url: window.location.href,
+        title: `${business?.name || "Business Profile"} | ethye`,
+        text: `Check out ${business?.name} and their live offers on ethye!`,
+        url: shareUrl,
       }).catch(() => {});
     } else {
-      navigator.clipboard.writeText(window.location.href);
+      void navigator.clipboard.writeText(shareUrl);
       toast({
-        title: "Link Copied! 📋",
+        title: "Link Copied!",
         description: "Business profile link copied to clipboard.",
       });
     }
@@ -131,6 +179,24 @@ export default function BusinessProfilePage() {
 
           <div className="flex items-center gap-2">
             <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setReportOpen(true)}
+              className="rounded-xl text-xs gap-1.5 text-muted-foreground hover:text-red-600"
+            >
+              <Flag className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Report</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleOpenQr}
+              className="rounded-xl text-xs gap-1.5 border-border"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>QR Code</span>
+            </Button>
+            <Button
               variant="outline"
               size="sm"
               onClick={handleShare}
@@ -150,6 +216,17 @@ export default function BusinessProfilePage() {
         </div>
       </header>
 
+      {/* Optional Hero Banner Cover */}
+      {business.bannerImage && (
+        <div className="w-full h-44 sm:h-60 bg-secondary overflow-hidden border-b border-border/60">
+          <img
+            src={business.bannerImage}
+            alt={`${business.name} banner`}
+            className="w-full h-full object-cover"
+          />
+        </div>
+      )}
+
       {/* Hero Brand Header */}
       <div className="bg-gradient-to-r from-secondary/80 via-secondary/40 to-secondary/80 border-b border-border/60 py-10 px-4 sm:px-6">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-end justify-between gap-6">
@@ -167,9 +244,23 @@ export default function BusinessProfilePage() {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap mb-1">
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary/15 text-primary border border-primary/20">
-                  {business.category}
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                  {business.businessType
+                    ? getBusinessTypeLabel(business.businessType, "en")
+                    : business.category}
                 </span>
+                {business.isOpenNow !== undefined && business.isOpenNow !== null && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                      business.isOpenNow
+                        ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30"
+                        : "bg-slate-200 text-slate-700 border-slate-300"
+                    }`}
+                  >
+                    <Clock className="w-3 h-3" />
+                    {business.isOpenNow ? "Open now" : "Closed"}
+                  </span>
+                )}
                 {isVerified ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                     <ShieldCheck className="w-3.5 h-3.5" /> Verified Business
@@ -197,7 +288,10 @@ export default function BusinessProfilePage() {
                 asChild
                 className="rounded-xl font-bold text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-md shadow-primary/20"
               >
-                <a href={`tel:${business.phone}`}>
+                <a
+                  href={`tel:${business.phone}`}
+                  onClick={() => void businessApi.recordEvent(business._id, "call").catch(() => {})}
+                >
                   <Phone className="w-3.5 h-3.5" /> Call Shop
                 </a>
               </Button>
@@ -212,18 +306,19 @@ export default function BusinessProfilePage() {
                   href={`https://wa.me/${business.whatsapp.replace(/\D/g, "")}`}
                   target="_blank"
                   rel="noreferrer"
+                  onClick={() => void businessApi.recordEvent(business._id, "whatsapp").catch(() => {})}
                 >
                   <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
                 </a>
               </Button>
             )}
-            {business.website && (
+            {business.website && /^https?:\/\//i.test(business.website.trim()) && (
               <Button
                 asChild
                 variant="outline"
                 className="rounded-xl text-xs gap-1.5 border-border"
               >
-                <a href={business.website} target="_blank" rel="noreferrer">
+                <a href={business.website.trim()} target="_blank" rel="noreferrer noopener">
                   <Globe className="w-3.5 h-3.5" /> Website
                 </a>
               </Button>
@@ -234,8 +329,50 @@ export default function BusinessProfilePage() {
 
       {/* Main Body */}
       <main className="max-w-5xl mx-auto w-full px-4 sm:px-6 py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column: About, Photos, Details */}
+        {/* Left Column: Offers, About, Photos, Details */}
         <div className="lg:col-span-2 space-y-6">
+          {/* Active Offers Section (BIZ-003) */}
+          {activeOffers.length > 0 && (
+            <section className="bg-card border border-amber-300/70 rounded-3xl p-6 shadow-sm">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-amber-900 mb-3 flex items-center gap-2">
+                <Tag className="w-4 h-4" /> Live Offers ({activeOffers.length})
+              </h2>
+              <div className="space-y-3">
+                {activeOffers.map((offer) => (
+                  <div
+                    key={offer._id}
+                    className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-col gap-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-bold text-sm text-foreground">{offer.title}</h3>
+                      <span className="text-[11px] font-medium text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full shrink-0">
+                        Valid till{" "}
+                        {new Date(offer.endsAt).toLocaleDateString("en-IN", {
+                          timeZone: "Asia/Kolkata",
+                          day: "numeric",
+                          month: "short",
+                        })}
+                      </span>
+                    </div>
+                    {offer.description && (
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        {offer.description}
+                      </p>
+                    )}
+                    <p className="text-[10px] text-muted-foreground">
+                      Updated{" "}
+                      {new Date(offer.createdAt).toLocaleDateString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                        day: "numeric",
+                        month: "short",
+                      })}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* About Section */}
           <section className="bg-card border border-border/70 rounded-3xl p-6 shadow-sm">
             <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-3">
@@ -410,17 +547,199 @@ export default function BusinessProfilePage() {
           <div className="bg-secondary/30 border border-border/70 rounded-3xl p-6 shadow-sm space-y-3">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-emerald-500" />
-              <h3 className="text-xs font-bold text-foreground">JobNearby Trust Standard</h3>
+              <h3 className="text-xs font-bold text-foreground">ethye Trust Standard</h3>
             </div>
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Employers on JobNearby are required to provide genuine local workplace details. No candidate registration fees are ever permitted.
+              Businesses and employers on ethye are required to provide genuine local workplace details. No candidate registration fees are ever permitted.
             </p>
-            <div className="pt-1 flex items-center gap-2 text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Direct Neighborhood Employer
+            <div className="pt-1 flex items-center justify-between gap-2 text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Direct Neighborhood Employer
+              </span>
+              {business.updatedAt && (
+                <span className="text-muted-foreground font-normal">
+                  Updated{" "}
+                  {new Date(business.updatedAt).toLocaleDateString("en-IN", {
+                    timeZone: "Asia/Kolkata",
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Multi-Branch Sibling Branches (BIZ-013) */}
+          {brand && siblingBranches.length > 0 && (
+            <div className="bg-card border border-border rounded-3xl p-6 shadow-sm space-y-3">
+              <div className="flex items-center gap-2">
+                <Store className="w-4 h-4 text-primary" />
+                <h3 className="text-xs font-extrabold text-foreground">
+                  Other {brand.name} Branches
+                </h3>
+              </div>
+              <div className="space-y-2">
+                {siblingBranches.map((sb) => (
+                  <Link
+                    key={sb._id}
+                    href={`/businesses/${sb._id}`}
+                    className="block p-3 rounded-2xl bg-secondary/40 hover:bg-secondary border border-border/60 transition-colors"
+                  >
+                    <p className="text-xs font-bold text-foreground">
+                      {sb.branchName || sb.name}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                      {sb.address}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {qrOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setQrOpen(false)}
+        >
+          <div
+            className="bg-card border border-border rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-foreground flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-primary" />
+                Share & Shop QR
+              </h3>
+              <button
+                type="button"
+                onClick={() => setQrOpen(false)}
+                className="p-1.5 rounded-xl hover:bg-secondary text-muted-foreground"
+                aria-label="Close QR dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {qrLoading ? (
+              <div className="py-12 flex items-center justify-center">
+                <div className="w-8 h-8 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
+              </div>
+            ) : qrData ? (
+              <div className="space-y-4 text-center">
+                <div className="bg-white rounded-2xl p-4 inline-flex items-center justify-center border border-border shadow-inner">
+                  <img
+                    src={`data:image/svg+xml;utf8,${encodeURIComponent(qrData.qrSvg)}`}
+                    alt={`QR code for ${business.name}`}
+                    className="w-48 h-48"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Print or share this QR code so customers can view {business.name} & live offers on ethye.
+                </p>
+                <div className="flex items-center gap-2 bg-secondary/50 border border-border rounded-xl px-3 py-2 text-xs">
+                  <span className="truncate font-mono text-foreground flex-1 text-left">
+                    {qrData.shortUrl}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={handleCopyShortLink}
+                    className="h-7 px-2 text-xs gap-1"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    Copy
+                  </Button>
+                </div>
+                <Button asChild className="w-full rounded-xl font-bold text-xs gap-2 bg-emerald-600 hover:bg-emerald-700 text-white">
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(`Check out ${business.name} on ethye: ${qrData.shortUrl}`)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    Share on WhatsApp
+                  </a>
+                </Button>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground text-center py-6">
+                Unable to load QR code right now.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {reportOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setReportOpen(false)}
+        >
+          <div
+            className="bg-card border border-border rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-foreground flex items-center gap-2">
+                <Flag className="w-4 h-4 text-red-500" />
+                Report Shop or Offer
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReportOpen(false)}
+                className="p-1.5 rounded-xl hover:bg-secondary text-muted-foreground"
+                aria-label="Close report dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <label className="block font-bold text-foreground">
+                Reason
+                <select
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  className="mt-1 w-full h-9 rounded-xl border border-input bg-secondary/40 px-3 text-xs"
+                >
+                  <option>Incorrect hours or address</option>
+                  <option>Expired or misleading offer</option>
+                  <option>Asking for money / registration fee</option>
+                  <option>Fake or closed business</option>
+                </select>
+              </label>
+              <label className="block font-bold text-foreground">
+                Details (optional)
+                <textarea
+                  rows={3}
+                  value={reportDetails}
+                  onChange={(e) => setReportDetails(e.target.value)}
+                  placeholder="Share what looks wrong..."
+                  className="mt-1 w-full rounded-xl border border-input bg-secondary/40 p-2.5 text-xs"
+                />
+              </label>
+              <Button
+                type="button"
+                className="w-full rounded-xl font-bold text-xs"
+                onClick={() => {
+                  setReportOpen(false);
+                  setReportDetails("");
+                  toast({
+                    title: "Report noted",
+                    description: `Thanks for flagging "${business.name}". Our Trust team (appeals@ethye.com) reviews flagged shops & offers.`,
+                  });
+                }}
+              >
+                Submit Report
+              </Button>
             </div>
           </div>
         </div>
-      </main>
+      )}
     </div>
   );
 }

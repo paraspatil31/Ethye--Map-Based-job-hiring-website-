@@ -18,6 +18,9 @@ const CLOUDFLARE_TEST_SECRET = "1x0000000000000000000000000000000AA";
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    APP_ENV: z.enum(["local", "ci", "staging", "production"]).default("local"),
+    TRUST_PROXY: z.string().default("0"),
+    BUILD_ID: z.string().default("development"),
     PORT: z
       .string()
       .default("8080")
@@ -28,6 +31,10 @@ export const envSchema = z
     JWT_SECRET: z
       .string({ required_error: "JWT_SECRET is required" })
       .min(32, { message: "JWT_SECRET must be at least 32 characters long" }),
+    TOTP_ENCRYPTION_KEY: z
+      .string()
+      .min(32, { message: "TOTP_ENCRYPTION_KEY must be at least 32 characters long" })
+      .optional(),
     MONGODB_URI: z.string().optional(),
     CLIENT_URL: z.string().optional(),
     TURNSTILE_SECRET_KEY: z.string().optional(),
@@ -42,6 +49,13 @@ export const envSchema = z
     S3_SECRET_ACCESS_KEY: z.string().optional(),
     E2E_MODE: z.string().optional(),
     LOG_LEVEL: z.string().default("info"),
+    ADMIN_ENABLED: z.string().default("false"),
+    ADMIN_URL: z.string().optional(),
+    ADMIN_IP_ALLOWLIST: z.string().optional(),
+    ADMIN_SESSION_MAX_HOURS: z.string().default("8"),
+    APPEALS_CONTACT: z.string().default("appeals@ethye.com"),
+    BLOCK_PEPPER: z.string().default("dev-blocklist-pepper-secret-min16b"),
+    SENTRY_DSN: z.string().optional(),
   })
   .superRefine((env, ctx) => {
     // 1. Check for server-only variables leaking with VITE_ prefix in process.env
@@ -52,7 +66,8 @@ export const envSchema = z
           key.includes("JWT") ||
           key.includes("MONGODB") ||
           key.includes("PASS") ||
-          key.includes("KEY_ID"))
+          key.includes("KEY_ID") ||
+          key.includes("PEPPER"))
       ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -61,8 +76,12 @@ export const envSchema = z
       }
     }
 
-    // 2. Production strict security rules
-    if (env.NODE_ENV === "production") {
+    const isLiveEnv = env.APP_ENV === "production" || env.APP_ENV === "staging" || env.NODE_ENV === "production";
+    const isStrictProduction = env.APP_ENV === "production" || env.NODE_ENV === "production";
+    const effectiveEnvName = env.APP_ENV !== "local" ? env.APP_ENV : env.NODE_ENV;
+
+    // 2. Strict live environments (staging & production) validation rules
+    if (isLiveEnv) {
       // Disallow placeholder JWT secrets
       const secretLower = env.JWT_SECRET.toLowerCase();
       for (const placeholder of FORBIDDEN_PLACEHOLDER_SUBSTRINGS) {
@@ -70,26 +89,48 @@ export const envSchema = z
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ["JWT_SECRET"],
-            message: `CRITICAL SECURITY: JWT_SECRET cannot contain placeholder pattern '${placeholder}' in production.`,
+            message: `CRITICAL SECURITY: JWT_SECRET cannot contain placeholder pattern '${placeholder}' in ${effectiveEnvName}.`,
+          });
+        }
+        if (env.TOTP_ENCRYPTION_KEY && env.TOTP_ENCRYPTION_KEY.toLowerCase().includes(placeholder)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["TOTP_ENCRYPTION_KEY"],
+            message: `CRITICAL SECURITY: TOTP_ENCRYPTION_KEY cannot contain placeholder pattern '${placeholder}' in ${effectiveEnvName}.`,
           });
         }
       }
 
-      // Require real MongoDB URI in production (no in-memory fallback)
+      // Require real MongoDB URI (no in-memory fallback)
       if (!env.MONGODB_URI) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["MONGODB_URI"],
-          message: "CRITICAL SECURITY: MONGODB_URI is strictly required in production mode.",
+          message: `CRITICAL SECURITY: MONGODB_URI is strictly required in ${effectiveEnvName} mode. In-memory database fallback is forbidden.`,
         });
-      } else if (
-        env.MONGODB_URI.includes("127.0.0.1") ||
-        env.MONGODB_URI.includes("localhost")
-      ) {
-        // Disallow localhost / insecure unauthenticated DB in production
-        // Unless explicitly deployed in container network, but warn or validate
       }
 
+      // E2E / Dev hooks prohibition
+      if (env.E2E_MODE === "true") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["E2E_MODE"],
+          message: `CRITICAL SECURITY: E2E_MODE must NOT be enabled in ${effectiveEnvName}.`,
+        });
+      }
+
+      // Storage bucket check if s3 driver is selected
+      if (env.STORAGE_DRIVER === "s3" && !env.S3_BUCKET) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["S3_BUCKET"],
+          message: `CRITICAL CONFIG: S3_BUCKET is required when STORAGE_DRIVER is 's3'.`,
+        });
+      }
+    }
+
+    // 3. Strict production-only rules
+    if (isStrictProduction) {
       // Turnstile dummy secret rejection in production
       if (env.TURNSTILE_SECRET_KEY === CLOUDFLARE_TEST_SECRET) {
         ctx.addIssue({
@@ -99,13 +140,25 @@ export const envSchema = z
         });
       }
 
-      // E2E / Dev hooks prohibition in production
-      if (env.E2E_MODE === "true") {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["E2E_MODE"],
-          message: "CRITICAL SECURITY: E2E_MODE must NOT be enabled in production.",
-        });
+      // If ADMIN_ENABLED is true in production, BLOCK_PEPPER must not be default
+      if (env.ADMIN_ENABLED === "true") {
+        const pepperLower = env.BLOCK_PEPPER.toLowerCase();
+        for (const placeholder of FORBIDDEN_PLACEHOLDER_SUBSTRINGS) {
+          if (pepperLower.includes(placeholder)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["BLOCK_PEPPER"],
+              message: `CRITICAL SECURITY: BLOCK_PEPPER cannot contain placeholder pattern '${placeholder}' in production.`,
+            });
+          }
+        }
+        if (env.BLOCK_PEPPER === "dev-blocklist-pepper-secret-min16b") {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["BLOCK_PEPPER"],
+            message: "CRITICAL SECURITY: Default BLOCK_PEPPER cannot be used in production.",
+          });
+        }
       }
     }
   });

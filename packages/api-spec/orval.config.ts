@@ -3,13 +3,20 @@ import path from "path";
 
 const root = path.resolve(__dirname, "..", "..");
 const apiClientReactSrc = path.resolve(root, "packages", "api-client-react", "src");
+const apiClientSrc = path.resolve(root, "packages", "api-client", "src");
+const apiClientAdminSrc = path.resolve(root, "packages", "api-client-admin", "src");
 const apiZodSrc = path.resolve(root, "packages", "api-zod", "src");
 
 // Our exports make assumptions about the title of the API being "Api" (i.e. generated output is `api.ts`).
 const titleTransformer: InputTransformerFn = (config) => {
   config.info ??= {};
   config.info.title = "Api";
+  return config;
+};
 
+const adminTitleTransformer: InputTransformerFn = (config) => {
+  config.info ??= {};
+  config.info.title = "AdminApi";
   return config;
 };
 
@@ -28,13 +35,62 @@ export default defineConfig({
       mode: "split",
       baseUrl: "/api",
       clean: true,
-      prettier: true,
       override: {
         fetch: {
           includeHttpResponseReturnType: false,
         },
         mutator: {
           path: path.resolve(apiClientReactSrc, "custom-fetch.ts"),
+          name: "customFetch",
+        },
+      },
+    },
+  },
+  "api-client": {
+    input: {
+      target: "./openapi.yaml",
+      override: {
+        transformer: titleTransformer,
+      },
+    },
+    output: {
+      workspace: apiClientSrc,
+      target: "generated",
+      client: "fetch",
+      mode: "split",
+      baseUrl: "/api",
+      clean: true,
+      override: {
+        fetch: {
+          includeHttpResponseReturnType: false,
+        },
+        mutator: {
+          path: path.resolve(apiClientSrc, "custom-fetch.ts"),
+          name: "customFetch",
+        },
+      },
+    },
+  },
+  "api-client-admin": {
+    input: {
+      target: "./openapi.admin.yaml",
+      override: {
+        transformer: adminTitleTransformer,
+      },
+    },
+    output: {
+      workspace: apiClientAdminSrc,
+      target: "generated",
+      client: "fetch",
+      mode: "split",
+      baseUrl: "/api",
+      clean: true,
+      override: {
+        fetch: {
+          includeHttpResponseReturnType: false,
+        },
+        mutator: {
+          path: path.resolve(apiClientAdminSrc, "custom-fetch.ts"),
           name: "customFetch",
         },
       },
@@ -54,7 +110,6 @@ export default defineConfig({
       schemas: { path: "generated/types", type: "typescript" },
       mode: "split",
       clean: true,
-      prettier: true,
       override: {
         zod: {
           coerce: {

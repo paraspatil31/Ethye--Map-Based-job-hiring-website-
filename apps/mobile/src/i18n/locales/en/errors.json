@@ -1,0 +1,9 @@
+{
+  "GENERIC_ERROR": "An unexpected error occurred. Please try again.",
+  "ALERT_LIMIT": "You can save up to 5 job alerts.",
+  "UNAUTHORIZED": "Please sign in to continue.",
+  "FORBIDDEN": "You do not have permission to perform this action.",
+  "NOT_FOUND": "The requested item was not found.",
+  "DUPLICATE_APPLICATION": "You have already applied for this job.",
+  "NETWORK_ERROR": "Network connection issue. Please check your internet."
+}

@@ -1,0 +1,42 @@
+name: Uptime Checks (OPS-007)
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "API base URL"
+        required: false
+        default: "https://api.ethye.com"
+      web_url:
+        description: "Website URL"
+        required: false
+        default: "https://ethye.com"
+      admin_url:
+        description: "Admin backoffice URL"
+        required: false
+        default: "https://admin.ethye.com"
+
+jobs:
+  uptime:
+    name: Probe API Readiness, Website & Admin
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check API readiness (/api/readyz)
+        env:
+          TARGET_URL: ${{ inputs.api_url || 'https://api.ethye.com' }}
+        run: |
+          curl -fsS --max-time 10 "${TARGET_URL}/api/readyz" | grep -q '"status":"ready"'
+
+      - name: Check Website (ethye.com)
+        env:
+          TARGET_URL: ${{ inputs.web_url || 'https://ethye.com' }}
+        run: |
+          curl -fsS --max-time 10 "${TARGET_URL}" > /dev/null
+
+      - name: Check Admin Backoffice
+        env:
+          TARGET_URL: ${{ inputs.admin_url || 'https://admin.ethye.com' }}
+        run: |
+          curl -fsS --max-time 10 "${TARGET_URL}" > /dev/null

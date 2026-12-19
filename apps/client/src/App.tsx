@@ -22,6 +22,7 @@ const PostJob = lazy(() => import("@/pages/PostJob"));
 const BusinessProfile = lazy(() => import("@/pages/BusinessProfile"));
 const VerifyEmail = lazy(() => import("@/pages/VerifyEmail"));
 const ResetPassword = lazy(() => import("@/pages/ResetPassword"));
+const SecuritySettings = lazy(() => import("@/pages/SecuritySettings"));
 const NotFound = lazy(() => import("@/pages/not-found"));
 
 const queryClient = new QueryClient();
@@ -30,7 +31,7 @@ function PageFallback() {
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
       <div className="w-10 h-10 rounded-full border-2 border-primary/20 border-t-primary animate-spin mb-3" />
-      <span className="text-xs text-muted-foreground font-medium tracking-wide">Loading JobNearby...</span>
+      <span className="text-xs text-muted-foreground font-medium tracking-wide">Loading Ethye...</span>
     </div>
   );
 }
@@ -66,6 +67,7 @@ function Router() {
         <Route path="/jobs/:id" component={JobDetail} />
         <Route path="/businesses/:id" component={BusinessProfile} />
         <Route path="/profile" component={SeekerProfile} />
+        <Route path="/security" component={SecuritySettings} />
         <Route path="/applied-jobs" component={AppliedJobs} />
         <Route path="/applications" component={AppliedJobs} />
         <Route path="/saved-jobs" component={SavedJobs} />

@@ -69,15 +69,16 @@
 /* LIGHT MODE */
 :root {
   --app-font-sans: 'Sora', 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --button-outline: rgba(0,0,0, .10);
-  --badge-outline: rgba(0,0,0, .05);
+  --button-outline: rgba(0, 0, 0, .10);
+  --badge-outline: rgba(0, 0, 0, .05);
 
   /* Automatic computation of border around primary / danger buttons */
-  --opaque-button-border-intensity: -8; /* In terms of percentages */
+  --opaque-button-border-intensity: -8;
+  /* In terms of percentages */
 
   /* Backgrounds applied on top of other backgrounds when hovered/active */
-  --elevate-1: rgba(0,0,0, .03);
-  --elevate-2: rgba(0,0,0, .08);
+  --elevate-1: rgba(0, 0, 0, .03);
+  --elevate-2: rgba(0, 0, 0, .08);
 
   --background: 0 0% 97%;
   --foreground: 222 47% 11%;
@@ -120,12 +121,12 @@
   --radius: 0.625rem;
   --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00);
   --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-sm: 0px 1px 3px 0px rgba(0,0,0,0.08), 0px 1px 2px -1px rgba(0,0,0,0.06);
-  --shadow: 0px 1px 3px 0px rgba(0,0,0,0.08), 0px 1px 2px -1px rgba(0,0,0,0.06);
-  --shadow-md: 0px 4px 6px -1px rgba(0,0,0,0.1), 0px 2px 4px -2px rgba(0,0,0,0.1);
-  --shadow-lg: 0px 10px 15px -3px rgba(0,0,0,0.1), 0px 4px 6px -4px rgba(0,0,0,0.1);
-  --shadow-xl: 0px 20px 25px -5px rgba(0,0,0,0.1), 0px 8px 10px -6px rgba(0,0,0,0.1);
-  --shadow-2xl: 0px 25px 50px -12px rgba(0,0,0,0.25);
+  --shadow-sm: 0px 1px 3px 0px rgba(0, 0, 0, 0.08), 0px 1px 2px -1px rgba(0, 0, 0, 0.06);
+  --shadow: 0px 1px 3px 0px rgba(0, 0, 0, 0.08), 0px 1px 2px -1px rgba(0, 0, 0, 0.06);
+  --shadow-md: 0px 4px 6px -1px rgba(0, 0, 0, 0.1), 0px 2px 4px -2px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0px 10px 15px -3px rgba(0, 0, 0, 0.1), 0px 4px 6px -4px rgba(0, 0, 0, 0.1);
+  --shadow-xl: 0px 20px 25px -5px rgba(0, 0, 0, 0.1), 0px 8px 10px -6px rgba(0, 0, 0, 0.1);
+  --shadow-2xl: 0px 25px 50px -12px rgba(0, 0, 0, 0.25);
   --tracking-normal: 0em;
   --spacing: 0.25rem;
 
@@ -161,14 +162,15 @@
 }
 
 .dark {
-  --button-outline: rgba(255,255,255, .10);
-  --badge-outline: rgba(255,255,255, .05);
+  --button-outline: rgba(255, 255, 255, .10);
+  --badge-outline: rgba(255, 255, 255, .05);
 
-  --opaque-button-border-intensity: 9;  /* In terms of percentages */
+  --opaque-button-border-intensity: 9;
+  /* In terms of percentages */
 
   /* Backgrounds applied on top of other backgrounds when hovered/active */
-  --elevate-1: rgba(255,255,255, .04);
-  --elevate-2: rgba(255,255,255, .09);
+  --elevate-1: rgba(255, 255, 255, .04);
+  --elevate-2: rgba(255, 255, 255, .09);
 
   --background: 222 47% 11%;
   --foreground: 0 0% 98%;
@@ -207,12 +209,12 @@
 
   --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00);
   --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0.00);
-  --shadow-sm: 0px 1px 3px 0px rgba(0,0,0,0.08), 0px 1px 2px -1px rgba(0,0,0,0.06);
-  --shadow: 0px 1px 3px 0px rgba(0,0,0,0.08), 0px 1px 2px -1px rgba(0,0,0,0.06);
-  --shadow-md: 0px 4px 6px -1px rgba(0,0,0,0.1), 0px 2px 4px -2px rgba(0,0,0,0.1);
-  --shadow-lg: 0px 10px 15px -3px rgba(0,0,0,0.1), 0px 4px 6px -4px rgba(0,0,0,0.1);
-  --shadow-xl: 0px 20px 25px -5px rgba(0,0,0,0.1), 0px 8px 10px -6px rgba(0,0,0,0.1);
-  --shadow-2xl: 0px 25px 50px -12px rgba(0,0,0,0.25);
+  --shadow-sm: 0px 1px 3px 0px rgba(0, 0, 0, 0.08), 0px 1px 2px -1px rgba(0, 0, 0, 0.06);
+  --shadow: 0px 1px 3px 0px rgba(0, 0, 0, 0.08), 0px 1px 2px -1px rgba(0, 0, 0, 0.06);
+  --shadow-md: 0px 4px 6px -1px rgba(0, 0, 0, 0.1), 0px 2px 4px -2px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0px 10px 15px -3px rgba(0, 0, 0, 0.1), 0px 4px 6px -4px rgba(0, 0, 0, 0.1);
+  --shadow-xl: 0px 20px 25px -5px rgba(0, 0, 0, 0.1), 0px 8px 10px -6px rgba(0, 0, 0, 0.1);
+  --shadow-2xl: 0px 25px 50px -12px rgba(0, 0, 0, 0.25);
 
 }
 
@@ -334,6 +336,14 @@
   }
 
   /* Leaflet Map Styles */
+  .ethye-pastel-map {
+    background-color: #FFF8E8 !important;
+  }
+
+  .ethye-pastel-map .leaflet-tile-pane {
+    filter: saturate(0.84) brightness(1.04) contrast(0.95) sepia(0.08);
+  }
+
   .leaflet-container {
     width: 100% !important;
     height: 100% !important;
@@ -395,9 +405,12 @@
   }
 
   @keyframes cluster-pulse {
-    0%, 100% {
+
+    0%,
+    100% {
       box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.5);
     }
+
     50% {
       box-shadow: 0 0 0 8px rgba(245, 158, 11, 0);
     }
@@ -408,11 +421,13 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+
     .cluster-small,
     .cluster-medium,
     .cluster-large {
       transition: none !important;
     }
+
     .cluster-pulse-active {
       animation: none !important;
     }
@@ -428,10 +443,18 @@
   line-height: 1.5;
 }
 
-:root[lang="hi"] h1, :root[lang="hi"] h2, :root[lang="hi"] h3,
-:root[lang="mr"] h1, :root[lang="mr"] h2, :root[lang="mr"] h3,
-[lang="hi"] h1, [lang="hi"] h2, [lang="hi"] h3,
-[lang="mr"] h1, [lang="mr"] h2, [lang="mr"] h3 {
+:root[lang="hi"] h1,
+:root[lang="hi"] h2,
+:root[lang="hi"] h3,
+:root[lang="mr"] h1,
+:root[lang="mr"] h2,
+:root[lang="mr"] h3,
+[lang="hi"] h1,
+[lang="hi"] h2,
+[lang="hi"] h3,
+[lang="mr"] h1,
+[lang="mr"] h2,
+[lang="mr"] h3 {
   line-height: 1.35;
   text-transform: none !important;
 }
@@ -445,12 +468,14 @@
 }
 
 /* PWA Standalone & Mobile App Enhancements */
-html, body {
+html,
+body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: contain;
 }
 
 @media all and (display-mode: standalone) {
+
   /* Prevent pull-to-refresh reload in standalone PWA window */
   body {
     -webkit-touch-callout: none;
@@ -459,9 +484,68 @@ html, body {
 
 /* Bottom spacing on mobile so content is never covered by PwaBottomNav */
 @media (max-width: 767px) {
-  main, [role="main"] {
+
+  main,
+  [role="main"] {
     padding-bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
-
+@keyframes ethye-pulse-success {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+
+  45% {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.22);
+  }
+
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 14px rgba(16, 185, 129, 0);
+  }
+}
+
+.ethye-pulse-success {
+  animation: ethye-pulse-success 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ethye-mask-reveal-x {
+  from {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.25;
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+
+@keyframes ethye-mask-reveal-y {
+  from {
+    clip-path: inset(0 0 100% 0);
+    opacity: 0.4;
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+
+.ethye-mask-reveal-x {
+  animation: ethye-mask-reveal-x 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ethye-mask-reveal-y {
+  animation: ethye-mask-reveal-y 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ethye-pulse-success,
+  .ethye-mask-reveal-x,
+  .ethye-mask-reveal-y {
+    animation: none;
+  }
+}

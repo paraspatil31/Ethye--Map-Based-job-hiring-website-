@@ -58,7 +58,7 @@ export const InstallPromptBanner: React.FC = () => {
       setUpdateReloadFn(() => reload);
       toast({
         title: t("pwaUpdateAvailable", "New version available"),
-        description: t("pwaUpdateDescription", "A newer version of JobNearby is ready. Reload to update."),
+        description: t("pwaUpdateDescription", "A newer version of ethye is ready. Reload to update."),
         action: (
           <button
             onClick={() => reload()}
@@ -127,7 +127,7 @@ export const InstallPromptBanner: React.FC = () => {
         <div className="flex-1">
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-semibold text-foreground">
-              {t("pwaInstallTitle", "Install JobNearby")}
+              {t("pwaInstallTitle", "Install ethye")}
             </h4>
             <button
               onClick={handleDismiss}

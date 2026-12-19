@@ -34,6 +34,12 @@ An agent must never autonomously execute the following operations; it must propo
 - Maintain continuous tracking in `progress.md` (Decision D4): record session log, touched tickets, created/modified/deleted file manifest, and decisions made.
 - Every change set must be granular, cleanly revertible, and covered by automated test suites.
 
+### 1.5 Mobile App Credentials and Store Actions (MOB-001)
+- **Never provided to an agent:** Android release keystore and its passwords, Play Console credentials or API service account, Firebase service account and FCM server credentials for production, Apple certificates and keys, production Google OAuth client secrets, and production-scoped build tokens (for example EAS).
+- **Agents use only:** the debug keystore, a separate development Firebase project, development OAuth clients and the staging or local API.
+- **Human approval required for:** store submissions, any change to app signing, publishing `assetlinks.json`, publishing over-the-air updates, and sending push notifications to real users.
+- **Website freeze:** MOB pull requests must not change `apps/client`; CI enforces this with a path check.
+
 ---
 
 ## 2. In-App AI Features Governance (Future Implementations)

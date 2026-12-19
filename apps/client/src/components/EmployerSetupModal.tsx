@@ -180,7 +180,7 @@ export function EmployerSetupModal({
             <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 flex-shrink-0" />
             <div>
               <p className="font-semibold text-foreground">Anti-Spam Quality Standard</p>
-              <p>JobNearby verifies employer details to maintain trust and protect local job seekers from ghost jobs.</p>
+              <p>ethye verifies employer details to maintain trust and protect local job seekers from ghost jobs.</p>
             </div>
           </div>
 

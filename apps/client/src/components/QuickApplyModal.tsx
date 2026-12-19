@@ -129,7 +129,7 @@ export function QuickApplyModal({ isOpen, onClose, job, onSuccess }: QuickApplyM
     if (!isUserSeeker) {
       toast({
         title: "Job Seeker Mode Required",
-        description: "Please switch to Job Seeker mode to apply for jobs.",
+        description: "Please sign in with a Job Seeker account to apply for jobs.",
         variant: "destructive",
       });
       return;

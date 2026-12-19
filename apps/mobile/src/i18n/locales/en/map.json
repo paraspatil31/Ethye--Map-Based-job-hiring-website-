@@ -1,0 +1,18 @@
+{
+  "searchPlaceholder": "Search locality, landmark or area...",
+  "radius": "Radius",
+  "radiusKm": "{{radius}} km",
+  "useMyLocation": "Use My Location",
+  "searchThisArea": "Search this area",
+  "changeLocation": "Change Area",
+  "jobsFound_one": "{{count}} job nearby",
+  "jobsFound_other": "{{count}} jobs nearby",
+  "noJobsTitle": "No jobs found in this area",
+  "noJobsSubtitle": "Try expanding your radius or changing categories",
+  "away": "{{distance}} away",
+  "expandRadius": "Expand Radius",
+  "sheetHandleAria": "Drag bottom sheet to view jobs",
+  "rememberedLocation": "Remembered location",
+  "filterByJobType": "Job Type",
+  "filterByPay": "Minimum Monthly Pay"
+}

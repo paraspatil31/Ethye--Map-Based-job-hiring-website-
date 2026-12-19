@@ -8,6 +8,17 @@ import { recordAbuse } from "../lib/abuse-log.js";
 import { abuseConfig } from "../config/abuse.js";
 import { checkEmployerProfileComplete } from "../middlewares/auth.middleware.js";
 import { processJobAlertFanout } from "../services/alert-fanout.service.js";
+import { publicJobFilter, isJobPubliclyVisible } from "../utils/public-job-filter.js";
+
+const MAX_RADIUS_METERS = 100_000; // 100 km cap to prevent full-DB spatial scraping
+
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function asQueryString(val: unknown): string | undefined {
+  return typeof val === "string" ? val : undefined;
+}
 
 export async function listJobs(
   req: Request,
@@ -15,26 +26,23 @@ export async function listJobs(
   next: NextFunction
 ): Promise<void> {
   try {
-    const {
-      type,
-      category,
-      search,
-      page = "1",
-      limit = "20",
-    } = req.query as Record<string, string>;
+    const type = asQueryString(req.query["type"]);
+    const category = asQueryString(req.query["category"]);
+    const search = asQueryString(req.query["search"]);
+    const rawPage = asQueryString(req.query["page"]) ?? "1";
+    const rawLimit = asQueryString(req.query["limit"]) ?? "20";
 
-    const filter: Record<string, unknown> = {
-      isActive: { $ne: false },
-      status: { $in: ["active", null, undefined] },
-    };
+    const filter: Record<string, unknown> = publicJobFilter();
     if (type && type !== "all") filter["type"] = type;
     if (category && category !== "all") filter["category"] = category;
     if (search && search.trim()) {
-      filter["$text"] = { $search: search.trim() };
+      filter["$text"] = { $search: search.trim().slice(0, 100) };
     }
 
-    const pageNum = Math.max(1, parseInt(page, 10));
-    const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10)));
+    const parsedPage = Number.parseInt(rawPage, 10);
+    const parsedLimit = Number.parseInt(rawLimit, 10);
+    const pageNum = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+    const limitNum = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(50, parsedLimit) : 20;
     const skip = (pageNum - 1) * limitNum;
 
     const [jobs, total] = await Promise.all([
@@ -63,21 +71,23 @@ export async function nearbyJobs(
     /* ── Viewport Search (MAP-005): Precedence when bounds is passed ── */
     if (boundsParam) {
       const parsed = parseBounds(boundsParam);
-      const { category, type, payMin, days, search } = req.query as Record<string, string>;
+      const category = asQueryString(req.query["category"]);
+      const type = asQueryString(req.query["type"]);
+      const payMin = asQueryString(req.query["payMin"]);
+      const days = asQueryString(req.query["days"]);
+      const search = asQueryString(req.query["search"]);
 
-      // Base spatial + status filter
-      const baseSpatialMatch: Record<string, unknown> = {
-        isActive: { $ne: false },
-        status: { $in: ["active", null, undefined] },
+      // Base spatial + status filter (ADMIN-001 §6.1 publicJobFilter)
+      const baseSpatialMatch: Record<string, unknown> = publicJobFilter({
         geoLocation: {
           $geoWithin: {
             $geometry: parsed.polygon,
           },
         },
-      };
+      });
 
       // Filters
-      const categoryFilter = category && category !== "all" ? { category: new RegExp(`^${category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i") } : null;
+      const categoryFilter = category && category !== "all" ? { category: new RegExp(`^${escapeRegex(category.slice(0, 60))}`, "i") } : null;
       const typeFilter = type && type !== "all" ? { type } : null;
       const payFilter =
         payMin && !isNaN(Number(payMin))
@@ -92,17 +102,17 @@ export async function nearbyJobs(
         days && !isNaN(Number(days))
           ? { createdAt: { $gte: new Date(Date.now() - Number(days) * 24 * 60 * 60 * 1000) } }
           : null;
-      const searchFilter =
-        search && search.trim()
-          ? {
-              $or: [
-                { title: new RegExp(search.trim(), "i") },
-                { company: new RegExp(search.trim(), "i") },
-                { description: new RegExp(search.trim(), "i") },
-                { skills: new RegExp(search.trim(), "i") },
-              ],
-            }
-          : null;
+      const safeSearch = search && search.trim() ? escapeRegex(search.trim().slice(0, 100)) : "";
+      const searchFilter = safeSearch
+        ? {
+            $or: [
+              { title: new RegExp(safeSearch, "i") },
+              { company: new RegExp(safeSearch, "i") },
+              { description: new RegExp(safeSearch, "i") },
+              { skills: new RegExp(safeSearch, "i") },
+            ],
+          }
+        : null;
       const verifiedFilter =
         req.query["verified"] === "true" || req.query["verifiedOnly"] === "true"
           ? { businessId: { $exists: true, $ne: null } }
@@ -200,46 +210,46 @@ export async function nearbyJobs(
     }
 
     /* ── Radius Search Path: Untouched when bounds is absent ── */
-    const {
-      lat: qLat,
-      latitude: qLatitude,
-      lng: qLng,
-      longitude: qLongitude,
-      radiusKm: qRadiusKm,
-      radius: qRadius,
-      category,
-      type,
-      payMin,
-      days,
-      search,
-    } = req.query as Record<string, string>;
+    const qLat = asQueryString(req.query["lat"]);
+    const qLatitude = asQueryString(req.query["latitude"]);
+    const qLng = asQueryString(req.query["lng"]);
+    const qLongitude = asQueryString(req.query["longitude"]);
+    const qRadiusKm = asQueryString(req.query["radiusKm"]);
+    const qRadius = asQueryString(req.query["radius"]);
+    const category = asQueryString(req.query["category"]);
+    const type = asQueryString(req.query["type"]);
+    const payMin = asQueryString(req.query["payMin"]);
+    const days = asQueryString(req.query["days"]);
+    const search = asQueryString(req.query["search"]);
 
     const latStr = qLat ?? qLatitude;
     const lngStr = qLng ?? qLongitude;
     const lat = latStr ? parseFloat(latStr) : NaN;
     const lng = lngStr ? parseFloat(lngStr) : NaN;
 
-    // Radius in metres (default 25 km = 25,000 m)
+    if ((latStr && (isNaN(lat) || lat < -90 || lat > 90)) || (lngStr && (isNaN(lng) || lng < -180 || lng > 180))) {
+      next(new AppError(400, "Invalid latitude or longitude coordinates", "INVALID_COORDINATES"));
+      return;
+    }
+
+    // Radius in metres (default 25 km, clamped to MAX_RADIUS_METERS = 100 km)
     let maxDistance = 25000;
     if (qRadiusKm) {
       const parsedKm = parseFloat(qRadiusKm);
       if (!isNaN(parsedKm) && parsedKm > 0) {
-        maxDistance = parsedKm * 1000;
+        maxDistance = Math.min(MAX_RADIUS_METERS, parsedKm * 1000);
       }
     } else if (qRadius) {
       const parsedRadius = parseFloat(qRadius);
       if (!isNaN(parsedRadius) && parsedRadius > 0) {
-        maxDistance = parsedRadius;
+        maxDistance = Math.min(MAX_RADIUS_METERS, parsedRadius);
       }
     }
 
-    const baseFilter: Record<string, unknown> = {
-      isActive: { $ne: false },
-      status: { $in: ["active", null, undefined] },
-    };
+    const baseFilter: Record<string, unknown> = publicJobFilter();
 
     if (category && category !== "all") {
-      baseFilter["category"] = new RegExp(`^${category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i");
+      baseFilter["category"] = new RegExp(`^${escapeRegex(category.slice(0, 60))}`, "i");
     }
     if (type && type !== "all") {
       baseFilter["type"] = type;
@@ -257,7 +267,7 @@ export async function nearbyJobs(
       };
     }
     if (search && search.trim()) {
-      const s = search.trim();
+      const s = escapeRegex(search.trim().slice(0, 100));
       const reg = new RegExp(s, "i");
       baseFilter["$or"] = [
         { title: reg },
@@ -345,6 +355,17 @@ export async function getJob(
       next(new AppError(404, "Job not found"));
       return;
     }
+
+    // Check public visibility (ADMIN-001 §6.1)
+    const isOwnerOrAdmin =
+      Boolean(req.auth?.userId && String(job.recruiter) === req.auth.userId) ||
+      Boolean(req.user?.roles?.includes("admin"));
+
+    if (!isJobPubliclyVisible(job) && !isOwnerOrAdmin) {
+      next(new AppError(404, "Job listing not found or is no longer available"));
+      return;
+    }
+
     // Increment view count non-blocking
     void JobModel.updateOne({ _id: req.params["id"] }, { $inc: { viewsCount: 1 } }).exec();
 
@@ -659,6 +680,21 @@ export async function updateJob(
 
     if (String(job.recruiter) !== req.auth?.userId) {
       next(new AppError(403, "Not authorised to update this job"));
+      return;
+    }
+
+    // Lock owner modifications while under moderation (ADMIN-001 §6.2)
+    if (
+      job.moderationStatus === "under_review" ||
+      job.moderationStatus === "actioned"
+    ) {
+      next(
+        new AppError(
+          403,
+          "This job listing is currently under moderation review and cannot be modified or resumed.",
+          "MODERATION_LOCKED"
+        )
+      );
       return;
     }
 

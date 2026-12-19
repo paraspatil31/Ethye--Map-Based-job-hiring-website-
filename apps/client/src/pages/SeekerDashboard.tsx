@@ -565,7 +565,7 @@ export default function SeekerDashboard() {
             <div className="w-7 h-7 rounded-lg bg-primary/15 flex items-center justify-center text-primary">
               <MapPin className="w-3.5 h-3.5" strokeWidth={2.5} />
             </div>
-            <span className="font-extrabold text-base tracking-tight">JobNearby</span>
+            <span className="font-extrabold text-base tracking-tight">Ethye</span>
           </Link>
           <div className="flex items-center gap-3">
             <LanguageSwitcher variant="pill" />

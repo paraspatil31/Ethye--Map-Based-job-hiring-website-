@@ -73,4 +73,25 @@ describe("SEC-006 Workstream 1: Environment & Secret Hardening", () => {
       /VITE_JWT_SECRET.*must NOT be prefixed with VITE_/
     );
   });
+
+  it("validates TOTP_ENCRYPTION_KEY length and rejects placeholders in production", () => {
+    assert.throws(
+      () =>
+        validateEnv({
+          NODE_ENV: "production",
+          JWT_SECRET: "a-very-strong-production-jwt-secret-at-least-32-chars-long",
+          TOTP_ENCRYPTION_KEY: "changeme-placeholder-totp-key-32-characters-long",
+          MONGODB_URI: "mongodb://mongo:27017/prod",
+        }),
+      /TOTP_ENCRYPTION_KEY.*placeholder/
+    );
+
+    const ok = validateEnv({
+      NODE_ENV: "production",
+      JWT_SECRET: "a-very-strong-production-jwt-secret-at-least-32-chars-long",
+      TOTP_ENCRYPTION_KEY: "a-separate-32-char-plus-totp-encryption-key-prod",
+      MONGODB_URI: "mongodb://mongo:27017/prod",
+    });
+    assert.equal(ok.TOTP_ENCRYPTION_KEY, "a-separate-32-char-plus-totp-encryption-key-prod");
+  });
 });

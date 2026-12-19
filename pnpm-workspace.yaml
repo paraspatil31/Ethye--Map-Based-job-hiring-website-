@@ -17,7 +17,6 @@ minimumReleaseAge: 1440
 
 minimumReleaseAgeExclude:
   # Exclude @replit scoped packages from the minimum release age check.
-  - '@replit/*'
   - stripe-replit-sync
 
 packages:
@@ -27,9 +26,6 @@ packages:
   - scripts
 
 catalog:
-  '@replit/vite-plugin-cartographer': ^0.5.1
-  '@replit/vite-plugin-dev-banner': ^0.1.1
-  '@replit/vite-plugin-runtime-error-modal': ^0.0.6
   '@tailwindcss/vite': ^4.1.14
   '@tanstack/react-query': ^5.90.21
   '@types/node': ^25.3.3
@@ -66,5 +62,6 @@ overrides:
   esbuild: "0.27.3"
 
 allowBuilds:
+  '@scarf/scarf': false
   esbuild: true
   mongodb-memory-server: true

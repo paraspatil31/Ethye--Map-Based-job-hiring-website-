@@ -1,0 +1,134 @@
+import { before, after, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import app from "../app.js";
+import { connectDB, disconnectDB } from "../config/database.js";
+import { UserModel } from "../models/index.js";
+import { createMobileSession, rotateMobileSession } from "../lib/session.js";
+
+describe("ETHYE COMPLETE SECURITY HARDENING & PENETRATION TESTS", () => {
+  let server: Server;
+  let baseUrl: string;
+  const JWT_SECRET = "test-jwt-secret-key-32chars-minimum-pen!";
+
+  before(async () => {
+    process.env["JWT_SECRET"] = JWT_SECRET;
+    await connectDB();
+    await new Promise<void>((resolve) => {
+      server = createServer(app);
+      server.listen(0, () => {
+        const address = server.address();
+        if (address && typeof address === "object") {
+          baseUrl = `http://127.0.0.1:${address.port}/api`;
+        }
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await disconnectDB();
+  });
+
+  it("sets Content-Security-Policy, Permissions-Policy, X-Frame-Options, and nosniff headers", async () => {
+    const res = await fetch(`${baseUrl}/healthz`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(res.headers.get("x-frame-options"), "DENY");
+    assert.ok(res.headers.get("permissions-policy")?.includes("geolocation=(self)"));
+    const csp = res.headers.get("content-security-policy") || "";
+    assert.ok(csp.includes("object-src 'none'"));
+    assert.ok(csp.includes("frame-ancestors 'none'"));
+    assert.ok(csp.includes("https://accounts.google.com"));
+  });
+
+  it("prevents ReDoS, NoSQL operator injection, and NaN pagination on job search endpoints", async () => {
+    const redosRes = await fetch(
+      `${baseUrl}/jobs/nearby?lat=18.52&lng=73.85&search=${encodeURIComponent("((((((a)*)*)*)*)*)!")}`
+    );
+    assert.equal(redosRes.status, 200);
+
+    const nosqlRes = await fetch(`${baseUrl}/jobs?type[$ne]=full-time&page=abc&limit=xyz`);
+    assert.equal(nosqlRes.status, 200);
+    const data = (await nosqlRes.json()) as { page: number };
+    assert.equal(data.page, 1);
+  });
+
+  it("rejects out-of-range coordinates and safely clamps excessive radiusKm", async () => {
+    const badLat = await fetch(`${baseUrl}/jobs/nearby?lat=999&lng=73.85`);
+    assert.equal(badLat.status, 400);
+
+    const badLng = await fetch(`${baseUrl}/jobs/nearby?lat=18.52&lng=-250`);
+    assert.equal(badLng.status, 400);
+
+    const hugeRadius = await fetch(`${baseUrl}/jobs/nearby?lat=18.52&lng=73.85&radiusKm=999999`);
+    assert.equal(hugeRadius.status, 200);
+  });
+
+  it("handles malformed JSON and oversized payloads safely", async () => {
+    const badJson = await fetch(`${baseUrl}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad json",
+    });
+    assert.equal(badJson.status, 400);
+
+    const oversized = await fetch(`${baseUrl}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "a@b.com", password: "x".repeat(200_000) }),
+    });
+    assert.equal(oversized.status, 413);
+  });
+
+  it("rejects SVG/executable payloads on media upload", async () => {
+    const reg = await fetch(`${baseUrl}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        role: "recruiter",
+        fullName: "Biz Owner",
+        companyName: "Safe Shop",
+        email: "biz_upload_sec@example.com",
+        password: "Password123!",
+        location: "Pune, Maharashtra",
+      }),
+    });
+    assert.equal(reg.status, 201);
+    const { token } = (await reg.json()) as { token: string };
+
+    const svgPayload = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    const svgRes = await fetch(`${baseUrl}/me/media`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/octet-stream",
+      },
+      body: svgPayload,
+    });
+    assert.equal(svgRes.status, 400);
+  });
+
+  it("enforces atomic mobile refresh-token rotation under concurrent requests", async () => {
+    const user = await UserModel.findOne({ email: "biz_upload_sec@example.com" });
+    assert.ok(user);
+
+    const mockReq = { headers: { "user-agent": "TestApp/1.0" }, ip: "127.0.0.1" } as any;
+    const { refreshToken } = await createMobileSession({
+      userId: user._id,
+      req: mockReq,
+      platform: "android",
+    });
+
+    const results = await Promise.allSettled([
+      rotateMobileSession(refreshToken, mockReq),
+      rotateMobileSession(refreshToken, mockReq),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+  });
+});

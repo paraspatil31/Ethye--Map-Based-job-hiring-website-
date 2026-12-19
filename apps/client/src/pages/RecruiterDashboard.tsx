@@ -17,7 +17,12 @@ import { useEffect } from "react";
 import { jobsApi } from "@/api/jobs";
 import { applicationsApi, type Application as ApiApplication, type IProfileSnapshot } from "@/api/applications";
 import { PostJobStepper } from "@/components/PostJobStepper";
+import { BUSINESS_TYPE_METADATA, type BusinessTypeSlug } from "@workspace/shared";
 import { businessApi, type Business, type BusinessInput } from "@/api/business";
+import { OffersManager } from "@/features/business/OffersManager";
+import { BusinessCountersCard } from "@/features/business/BusinessCountersCard";
+import { FeaturedPackCard } from "@/features/business/FeaturedPackCard";
+import { BrandsManager } from "@/features/business/BrandsManager";
 import { NotificationBell } from "@/components/NotificationBell";
 import { RoleSwitcherDropdown } from "@/components/RoleSwitcherDropdown";
 
@@ -197,8 +202,20 @@ export default function RecruiterDashboard() {
 
   const signOut = () => { clearSession(); navigate("/"); };
 
-  // simple in-page toasts for recruiter notifications
+  // simple in-page toasts for recruiter notifications (auto-dismiss after 5.5s)
   const [rToasts, setRToasts] = useState<{ id: string; title: string; body: string }[]>([]);
+
+  useEffect(() => {
+    if (rToasts.length === 0) return;
+    const timers = rToasts.map((t) =>
+      setTimeout(() => {
+        setRToasts((p) => p.filter((item) => item.id !== t.id));
+      }, 5500)
+    );
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+    };
+  }, [rToasts]);
 
   useEffect(() => {
     let src: EventSource | null = null;
@@ -354,6 +371,7 @@ export default function RecruiterDashboard() {
           setBusinessForm({
             name: res.business.name,
             category: res.business.category || "Retail & Shop Assistant",
+            businessType: res.business.businessType || "other_business",
             description: res.business.description || "",
             phone: res.business.phone || "",
             whatsapp: res.business.whatsapp || "",
@@ -362,6 +380,7 @@ export default function RecruiterDashboard() {
             address: res.business.address || "",
             openingHours: res.business.openingHours || "Mon – Sat: 9:00 AM – 8:00 PM",
             photos: res.business.photos || [],
+            bannerImage: res.business.bannerImage || "",
           });
         } else {
           setBusinessForm((prev) => ({
@@ -432,7 +451,7 @@ export default function RecruiterDashboard() {
         {
           id: `toast-${Date.now()}`,
           title: "Verification Submitted! 🛡️",
-          body: "Your business documents are now under review by JobNearby Trust team.",
+          body: "Your business documents are now under review by the ethye Trust team.",
         },
         ...p,
       ]);
@@ -451,6 +470,9 @@ export default function RecruiterDashboard() {
     }
   };
 
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [bannerUploading, setBannerUploading] = useState(false);
+
   const addPhoto = () => {
     if (!newPhotoUrl.trim()) return;
     setBusinessForm((prev) => ({
@@ -458,6 +480,49 @@ export default function RecruiterDashboard() {
       photos: [...(prev.photos || []), newPhotoUrl.trim()],
     }));
     setNewPhotoUrl("");
+  };
+
+  const handleBannerFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBannerUploading(true);
+    try {
+      const { media } = await businessApi.uploadMedia(file);
+      setBusinessForm((prev) => ({
+        ...prev,
+        bannerImage: media.url,
+      }));
+    } catch (err: unknown) {
+      setRToasts((p) => [
+        ...p,
+        {
+          id: `toast-${Date.now()}`,
+          title: "Banner Upload Failed",
+          body: err instanceof Error ? err.message : "Failed to upload banner",
+        },
+      ]);
+    } finally {
+      setBannerUploading(false);
+    }
+  };
+
+  const handlePhotoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setPhotoUploading(true);
+    try {
+      const { media } = await businessApi.uploadMedia(file);
+      setBusinessForm((prev) => ({
+        ...prev,
+        photos: [...(prev.photos || []), media.url],
+      }));
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Failed to upload photo");
+    } finally {
+      setPhotoUploading(false);
+    }
   };
 
   const removePhoto = (index: number) => {
@@ -765,7 +830,7 @@ export default function RecruiterDashboard() {
             <div className="w-7 h-7 rounded-lg bg-primary/15 flex items-center justify-center text-primary">
               <MapPin className="w-3.5 h-3.5" strokeWidth={2.5} />
             </div>
-            <span className="font-extrabold text-base tracking-tight">JobNearby</span>
+            <span className="font-extrabold text-base tracking-tight">Ethye</span>
           </Link>
           <div className="flex items-center gap-3">
             <NotificationBell />
@@ -800,7 +865,7 @@ export default function RecruiterDashboard() {
           <div className="absolute right-24 bottom-0 w-24 h-24 rounded-full bg-white/5 translate-y-1/2" />
           <div className="absolute -left-6 top-1/2 -translate-y-1/2 w-32 h-32 rounded-full bg-primary/20 blur-2xl" />
           <div className="relative">
-            <p className="text-slate-400 text-sm font-medium mb-1">Recruiter Dashboard</p>
+            <p className="text-slate-400 text-sm font-medium mb-1">Business Dashboard</p>
             <h1 className="text-2xl font-extrabold text-white">Welcome, {user?.fullName?.split(" ")[0] ?? "Recruiter"}</h1>
             <p className="text-slate-400 text-sm mt-1">{activeJobs} active listing{activeJobs !== 1 ? "s" : ""} · {totalApplicants} candidates in pipeline.</p>
           </div>
@@ -1125,7 +1190,7 @@ export default function RecruiterDashboard() {
                                       </a>
                                       <a
                                         href={`https://wa.me/${ap.phone.replace(/\D/g, "")}?text=${encodeURIComponent(
-                                          `Hi ${ap.name}, we are reviewing your application for "${selectedJob?.title || "our open job"}" on JobNearby and would like to connect.`
+                                          `Hi ${ap.name}, we are reviewing your application for "${selectedJob?.title || "our open job"}" on ethye and would like to connect.`
                                         )}`}
                                         target="_blank"
                                         rel="noopener noreferrer"
@@ -1282,6 +1347,29 @@ export default function RecruiterDashboard() {
                           <option value="Other">Other</option>
                         </select>
                       </div>
+
+                      <div>
+                        <Label className="text-xs font-bold text-foreground mb-1.5 block">
+                          Business Type (Map Icon)
+                        </Label>
+                        <select
+                          aria-label="Business Type"
+                          value={businessForm.businessType || "other_business"}
+                          onChange={(e) =>
+                            setBusinessForm({
+                              ...businessForm,
+                              businessType: e.target.value as BusinessTypeSlug,
+                            })
+                          }
+                          className="w-full h-10 rounded-xl border border-input bg-secondary/30 px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                        >
+                          {BUSINESS_TYPE_METADATA.map((bt) => (
+                            <option key={bt.slug} value={bt.slug}>
+                              {bt.labels.en}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
 
                     <div>
@@ -1399,17 +1487,61 @@ export default function RecruiterDashboard() {
                       </div>
                     </div>
 
+                    {/* Shop Banner Image */}
+                    <div>
+                      <Label className="text-xs font-bold text-foreground mb-2 block">
+                        Shop Banner Image (Hero Cover & Map Hover)
+                      </Label>
+                      <div className="flex flex-wrap gap-2 mb-3">
+                        <Input
+                          placeholder="Paste banner image URL or upload a wide photo..."
+                          value={businessForm.bannerImage || ""}
+                          onChange={(e) =>
+                            setBusinessForm({ ...businessForm, bannerImage: e.target.value })
+                          }
+                          className="bg-secondary/30 rounded-xl text-xs flex-1 min-w-[180px]"
+                        />
+                        <label className="inline-flex items-center justify-center rounded-xl text-xs font-bold shrink-0 px-3 py-2 border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer transition-colors">
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handleBannerFileUpload}
+                            disabled={bannerUploading}
+                            className="hidden"
+                          />
+                          {bannerUploading ? "Uploading..." : "Upload Banner (WebP)"}
+                        </label>
+                      </div>
+                      {businessForm.bannerImage && (
+                        <div className="relative h-32 w-full rounded-2xl overflow-hidden border border-border/70 group mb-4">
+                          <img
+                            src={businessForm.bannerImage}
+                            alt="Shop Banner Preview"
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setBusinessForm((prev) => ({ ...prev, bannerImage: "" }))}
+                            className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/90"
+                            aria-label="Remove banner"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
                     {/* Workplace Photos */}
                     <div>
                       <Label className="text-xs font-bold text-foreground mb-2 block">
                         Workplace & Shop Photos
                       </Label>
-                      <div className="flex gap-2 mb-3">
+                      <div className="flex flex-wrap gap-2 mb-3">
                         <Input
                           placeholder="Paste image URL (e.g. store front, counter, interior)..."
                           value={newPhotoUrl}
                           onChange={(e) => setNewPhotoUrl(e.target.value)}
-                          className="bg-secondary/30 rounded-xl text-xs"
+                          className="bg-secondary/30 rounded-xl text-xs flex-1 min-w-[180px]"
                         />
                         <Button
                           type="button"
@@ -1417,8 +1549,18 @@ export default function RecruiterDashboard() {
                           onClick={addPhoto}
                           className="rounded-xl text-xs font-bold shrink-0"
                         >
-                          + Add Photo
+                          + Add URL
                         </Button>
+                        <label className="inline-flex items-center justify-center rounded-xl text-xs font-bold shrink-0 px-3 py-2 border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer transition-colors">
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handlePhotoFileUpload}
+                            disabled={photoUploading}
+                            className="hidden"
+                          />
+                          {photoUploading ? "Uploading..." : "Upload Photo (WebP)"}
+                        </label>
                       </div>
 
                       {businessForm.photos && businessForm.photos.length > 0 && (
@@ -1477,7 +1619,7 @@ export default function RecruiterDashboard() {
                             Verified Employer
                           </div>
                           <p className="text-[11px] text-emerald-700 mt-0.5">
-                            Your business documents have been verified by the JobNearby team.
+                            Your business documents have been verified by the ethye team.
                           </p>
                         </div>
                       </div>
@@ -1550,6 +1692,15 @@ export default function RecruiterDashboard() {
                   </div>
                 </div>
               </div>
+
+              {business?._id && (
+                <>
+                  <BusinessCountersCard />
+                  <OffersManager />
+                  <FeaturedPackCard />
+                </>
+              )}
+              <BrandsManager />
             </motion.div>
           )}
         </AnimatePresence>
@@ -1738,7 +1889,7 @@ export default function RecruiterDashboard() {
                     </a>
                     <a
                       href={`https://wa.me/${detailApplicant.phone.replace(/\D/g, "")}?text=${encodeURIComponent(
-                        `Hi ${detailApplicant.name}, we reviewed your application on JobNearby and would like to connect!`
+                        `Hi ${detailApplicant.name}, we reviewed your application on ethye and would like to connect!`
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
