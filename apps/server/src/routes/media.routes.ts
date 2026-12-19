@@ -1,5 +1,6 @@
 import express, { Router, type IRouter } from "express";
 import { requireAuth } from "../middlewares/auth.middleware.js";
+import { apiReadLimiter, uploadWriteLimiter, sensitiveWriteLimiter } from "../middleware/rate-limit.js";
 import {
   listBusinessMedia,
   uploadBusinessMedia,
@@ -13,8 +14,8 @@ const rawImageParser = express.raw({
   limit: "5mb",
 });
 
-router.get("/me/media", requireAuth, listBusinessMedia);
-router.post("/me/media", requireAuth, rawImageParser, uploadBusinessMedia);
-router.delete("/me/media/:id", requireAuth, deleteBusinessMedia);
+router.get("/me/media", apiReadLimiter, requireAuth, listBusinessMedia);
+router.post("/me/media", uploadWriteLimiter, requireAuth, rawImageParser, uploadBusinessMedia);
+router.delete("/me/media/:id", sensitiveWriteLimiter, requireAuth, deleteBusinessMedia);
 
 export default router;

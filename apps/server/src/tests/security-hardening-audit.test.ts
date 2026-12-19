@@ -5,6 +5,10 @@ import app from "../app.js";
 import { connectDB, disconnectDB } from "../config/database.js";
 import { UserModel } from "../models/index.js";
 import { createMobileSession, rotateMobileSession } from "../lib/session.js";
+import { createAuthRouter } from "../routes/auth.routes.js";
+import { MemoryRateLimitStore } from "../middleware/rate-limit.js";
+import { refreshAbuseConfig } from "../config/abuse.js";
+import express from "express";
 
 describe("ETHYE COMPLETE SECURITY HARDENING & PENETRATION TESTS", () => {
   let server: Server;
@@ -130,5 +134,54 @@ describe("ETHYE COMPLETE SECURITY HARDENING & PENETRATION TESTS", () => {
     const rejected = results.filter((r) => r.status === "rejected");
     assert.equal(fulfilled.length, 1);
     assert.equal(rejected.length, 1);
+  });
+
+  it("enforces HTTP 429 rate limiting with X-RateLimit-* and Retry-After headers on /auth/2fa/verify-login", async () => {
+    const prevEnabled = process.env["RATE_LIMITS_ENABLED"];
+    const prevDisabled = process.env["RATE_LIMITS_DISABLED"];
+    process.env["RATE_LIMITS_ENABLED"] = "true";
+    delete process.env["RATE_LIMITS_DISABLED"];
+    refreshAbuseConfig();
+
+    const store = new MemoryRateLimitStore();
+    const miniApp = express();
+    miniApp.use(express.json());
+    miniApp.use("/api", createAuthRouter(store));
+    const miniServer = createServer(miniApp);
+
+    await new Promise<void>((resolve) => miniServer.listen(0, () => resolve()));
+    try {
+      const addr = miniServer.address();
+      const url = `http://127.0.0.1:${(addr as { port: number }).port}/api/auth/2fa/verify-login`;
+
+      // First 10 requests pass the limiter (reaching handler -> 400 missing fields)
+      for (let i = 0; i < 10; i++) {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        assert.equal(res.status, 400);
+        assert.ok(res.headers.get("x-ratelimit-limit"));
+        assert.ok(res.headers.get("x-ratelimit-remaining") !== null);
+      }
+
+      // 11th request must be rejected with 429 and Retry-After
+      const blocked = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      assert.equal(blocked.status, 429);
+      assert.ok(blocked.headers.get("retry-after"));
+      const body = (await blocked.json()) as { error?: { code?: string } };
+      assert.equal(body.error?.code, "RATE_LIMITED");
+    } finally {
+      await new Promise<void>((resolve) => miniServer.close(() => resolve()));
+      if (prevEnabled === undefined) delete process.env["RATE_LIMITS_ENABLED"];
+      else process.env["RATE_LIMITS_ENABLED"] = prevEnabled;
+      if (prevDisabled !== undefined) process.env["RATE_LIMITS_DISABLED"] = prevDisabled;
+      refreshAbuseConfig();
+    }
   });
 });

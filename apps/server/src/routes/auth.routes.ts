@@ -22,7 +22,12 @@ import {
   verifyTwoFactorLogin,
 } from "../controllers/auth.controller.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
-import { createLimiter, getClientIp, type IRateLimitStore } from "../middleware/rate-limit.js";
+import {
+  createLimiter,
+  createIpLimiter,
+  getClientIp,
+  type IRateLimitStore,
+} from "../middleware/rate-limit.js";
 import { abuseConfig } from "../config/abuse.js";
 import { getAllowedOrigins } from "../config/origins.js";
 import { AppError } from "../middlewares/error.middleware.js";
@@ -111,26 +116,30 @@ export function createAuthRouter(store?: IRateLimitStore) {
     store,
   });
 
+  const authActionLimiter = createIpLimiter("auth:action", 30, 15 * 60 * 1000, { store });
+  const authRefreshLimiter = createIpLimiter("auth:refresh", 60, 15 * 60 * 1000, { store });
+  const authReadLimiter = createIpLimiter("auth:read", 120, 15 * 60 * 1000, { store });
+
   router.post("/auth/register", registerIpLimiter, registerEmailLimiter, register);
   router.post("/auth/login", loginIpLimiter, loginEmailIpLimiter, login);
-  router.post("/auth/google", googleAuth);
-  router.post("/auth/verify-email", verifyEmail);
-  router.get("/auth/verify-email", verifyEmail);
+  router.post("/auth/google", authActionLimiter, googleAuth);
+  router.post("/auth/verify-email", authActionLimiter, verifyEmail);
+  router.get("/auth/verify-email", authActionLimiter, verifyEmail);
   router.post("/auth/resend-verification", forgotEmailLimiter, resendVerification);
   router.post("/auth/forgot-password", forgotIpLimiter, forgotEmailLimiter, forgotPassword);
-  router.post("/auth/reset-password", resetPassword);
-  router.post("/auth/refresh", requireTrustedOriginForCookieAuth, refresh);
-  router.post("/auth/logout", requireTrustedOriginForCookieAuth, logout);
-  router.post("/auth/logout-all", requireAuth, logoutAll);
-  router.get("/auth/sessions", requireAuth, getSessions);
-  router.delete("/auth/sessions/:id", requireAuth, revokeSessionById);
-  router.post("/auth/change-password", requireAuth, changePassword);
-  router.get("/auth/activity", requireAuth, getLoginActivity);
-  router.get("/auth/2fa/status", requireAuth, getTwoFactorStatus);
-  router.post("/auth/2fa/setup", requireAuth, setupTwoFactor);
-  router.post("/auth/2fa/verify-setup", requireAuth, verifyTwoFactorSetup);
-  router.post("/auth/2fa/disable", requireAuth, disableTwoFactor);
-  router.post("/auth/2fa/recovery-codes", requireAuth, regenerateRecoveryCodes);
+  router.post("/auth/reset-password", authActionLimiter, resetPassword);
+  router.post("/auth/refresh", authRefreshLimiter, requireTrustedOriginForCookieAuth, refresh);
+  router.post("/auth/logout", authRefreshLimiter, requireTrustedOriginForCookieAuth, logout);
+  router.post("/auth/logout-all", authActionLimiter, requireAuth, logoutAll);
+  router.get("/auth/sessions", authReadLimiter, requireAuth, getSessions);
+  router.delete("/auth/sessions/:id", authActionLimiter, requireAuth, revokeSessionById);
+  router.post("/auth/change-password", authActionLimiter, requireAuth, changePassword);
+  router.get("/auth/activity", authReadLimiter, requireAuth, getLoginActivity);
+  router.get("/auth/2fa/status", authReadLimiter, requireAuth, getTwoFactorStatus);
+  router.post("/auth/2fa/setup", authActionLimiter, requireAuth, setupTwoFactor);
+  router.post("/auth/2fa/verify-setup", authActionLimiter, requireAuth, verifyTwoFactorSetup);
+  router.post("/auth/2fa/disable", authActionLimiter, requireAuth, disableTwoFactor);
+  router.post("/auth/2fa/recovery-codes", authActionLimiter, requireAuth, regenerateRecoveryCodes);
   router.post("/auth/2fa/verify-login", twoFactorIpLimiter, verifyTwoFactorLogin);
 
   return router;

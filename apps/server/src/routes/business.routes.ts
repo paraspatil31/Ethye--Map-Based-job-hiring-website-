@@ -11,7 +11,12 @@ import {
   getBusinessQr,
 } from "../controllers/business.controller.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
-import { createLimiter, getClientIp } from "../middleware/rate-limit.js";
+import {
+  createLimiter,
+  getClientIp,
+  apiReadLimiter,
+  sensitiveWriteLimiter,
+} from "../middleware/rate-limit.js";
 
 const eventLimiter = createLimiter({
   windowMs: 60_000,
@@ -28,10 +33,10 @@ const publicMapSearchLimiter = createLimiter({
 const router = Router();
 
 // Authenticated employer business management
-router.get("/me/business", requireAuth, getMyBusiness);
-router.put("/me/business", requireAuth, createOrUpdateMyBusiness);
-router.post("/me/business/verify", requireAuth, requestVerification);
-router.get("/me/business/counters", requireAuth, getMyBusinessCounters);
+router.get("/me/business", apiReadLimiter, requireAuth, getMyBusiness);
+router.put("/me/business", sensitiveWriteLimiter, requireAuth, createOrUpdateMyBusiness);
+router.post("/me/business/verify", sensitiveWriteLimiter, requireAuth, requestVerification);
+router.get("/me/business/counters", apiReadLimiter, requireAuth, getMyBusinessCounters);
 
 // Public business map & search (must precede /businesses/:id)
 router.get("/map/businesses", publicMapSearchLimiter, getMapBusinesses);

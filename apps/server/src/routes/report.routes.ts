@@ -6,7 +6,12 @@ import {
   moderateJob,
 } from "../controllers/report.controller.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
-import { createLimiter, type IRateLimitStore } from "../middleware/rate-limit.js";
+import {
+  createLimiter,
+  apiReadLimiter,
+  sensitiveWriteLimiter,
+  type IRateLimitStore,
+} from "../middleware/rate-limit.js";
 
 export function createReportRouter(options: { store?: IRateLimitStore } = {}): IRouter {
   const router: IRouter = Router();
@@ -22,9 +27,9 @@ export function createReportRouter(options: { store?: IRateLimitStore } = {}): I
   router.post("/jobs/:id/report", reportLimiter, reportJob);
 
   // Moderation queue management (authenticated)
-  router.get("/moderation/reports", requireAuth, getReports);
-  router.patch("/moderation/reports/:id", requireAuth, updateReportStatus);
-  router.patch("/moderation/jobs/:id/status", requireAuth, moderateJob);
+  router.get("/moderation/reports", apiReadLimiter, requireAuth, getReports);
+  router.patch("/moderation/reports/:id", sensitiveWriteLimiter, requireAuth, updateReportStatus);
+  router.patch("/moderation/jobs/:id/status", sensitiveWriteLimiter, requireAuth, moderateJob);
 
   return router;
 }

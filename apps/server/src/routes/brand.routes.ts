@@ -9,15 +9,16 @@ import {
   removeBrandMember,
 } from "../controllers/brand.controller.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
+import { apiReadLimiter, sensitiveWriteLimiter } from "../middleware/rate-limit.js";
 
 const router = Router();
 
-router.get("/brands/:id", getPublicBrandById);
-router.get("/me/brands", requireAuth, listMyBrands);
-router.post("/me/brands", requireAuth, createMyBrand);
-router.post("/me/brands/:id/branches", requireAuth, createBrandBranch);
-router.get("/me/brands/:id/members", requireAuth, listBrandMembers);
-router.post("/me/brands/:id/members", requireAuth, addBrandMember);
-router.delete("/me/brands/:id/members/:userId", requireAuth, removeBrandMember);
+router.get("/brands/:id", apiReadLimiter, getPublicBrandById);
+router.get("/me/brands", apiReadLimiter, requireAuth, listMyBrands);
+router.post("/me/brands", sensitiveWriteLimiter, requireAuth, createMyBrand);
+router.post("/me/brands/:id/branches", sensitiveWriteLimiter, requireAuth, createBrandBranch);
+router.get("/me/brands/:id/members", apiReadLimiter, requireAuth, listBrandMembers);
+router.post("/me/brands/:id/members", sensitiveWriteLimiter, requireAuth, addBrandMember);
+router.delete("/me/brands/:id/members/:userId", sensitiveWriteLimiter, requireAuth, removeBrandMember);
 
 export default router;

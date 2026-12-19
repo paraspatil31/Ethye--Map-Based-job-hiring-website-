@@ -118,3 +118,28 @@ export function getClientIp(req: Request): string {
   // Trust proxy is handled by Express req.ip
   return req.ip || (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || "127.0.0.1";
 }
+
+/**
+ * Reusable rate-limiter factories for Express routes (applied before requireAuth / DB access).
+ */
+export function createIpLimiter(
+  prefix: string,
+  max: number,
+  windowMs: number,
+  options?: { store?: IRateLimitStore; skipSuccessfulRequests?: boolean }
+) {
+  return createLimiter({
+    keyGenerator: (req) => `${prefix}:${getClientIp(req)}`,
+    max,
+    windowMs,
+    store: options?.store,
+    skipSuccessfulRequests: options?.skipSuccessfulRequests,
+  });
+}
+
+// Shared production-tuned defaults (generous for reads, strict for writes/auth)
+export const apiReadLimiter = createIpLimiter("api:read", 300, 15 * 60 * 1000);
+export const sensitiveWriteLimiter = createIpLimiter("api:write", 60, 15 * 60 * 1000);
+export const authSensitiveLimiter = createIpLimiter("auth:sensitive", 30, 15 * 60 * 1000);
+export const geoSearchLimiter = createIpLimiter("geo:search", 60, 60 * 1000);
+export const uploadWriteLimiter = createIpLimiter("upload:write", 20, 15 * 60 * 1000);

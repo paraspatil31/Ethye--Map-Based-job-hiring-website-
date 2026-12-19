@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { requireAuth } from "../middlewares/auth.middleware.js";
+import { apiReadLimiter, sensitiveWriteLimiter } from "../middleware/rate-limit.js";
 import {
   listMyOffers,
   createOffer,
@@ -9,9 +10,9 @@ import {
 
 const router: IRouter = Router();
 
-router.get("/me/offers", requireAuth, listMyOffers);
-router.post("/me/offers", requireAuth, createOffer);
-router.patch("/me/offers/:id", requireAuth, updateOffer);
-router.delete("/me/offers/:id", requireAuth, deleteOffer);
+router.get("/me/offers", apiReadLimiter, requireAuth, listMyOffers);
+router.post("/me/offers", sensitiveWriteLimiter, requireAuth, createOffer);
+router.patch("/me/offers/:id", sensitiveWriteLimiter, requireAuth, updateOffer);
+router.delete("/me/offers/:id", sensitiveWriteLimiter, requireAuth, deleteOffer);
 
 export default router;

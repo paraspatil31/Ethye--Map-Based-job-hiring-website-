@@ -8,7 +8,12 @@ import {
   logoutAllMobile,
 } from "../controllers/mobile-auth.controller.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
-import { createLimiter, getClientIp, type IRateLimitStore } from "../middleware/rate-limit.js";
+import {
+  createLimiter,
+  createIpLimiter,
+  getClientIp,
+  type IRateLimitStore,
+} from "../middleware/rate-limit.js";
 import { abuseConfig } from "../config/abuse.js";
 import { normalizeEmail } from "../utils/email.js";
 
@@ -44,15 +49,18 @@ export function createMobileAuthRouter(store?: IRateLimitStore) {
     store,
   });
 
+  const mobileActionLimiter = createIpLimiter("mob:auth:action", 30, 15 * 60 * 1000, { store });
+  const mobileRefreshLimiter = createIpLimiter("mob:auth:refresh", 60, 15 * 60 * 1000, { store });
+
   // Public mobile auth endpoints
   router.post("/auth/mobile/register", registerIpLimiter, registerEmailLimiter, registerMobile);
   router.post("/auth/mobile/login", loginIpLimiter, loginEmailIpLimiter, loginMobile);
-  router.post("/auth/mobile/google", googleMobile);
-  router.post("/auth/mobile/refresh", refreshMobile);
-  router.post("/auth/mobile/logout", logoutMobile);
+  router.post("/auth/mobile/google", mobileActionLimiter, googleMobile);
+  router.post("/auth/mobile/refresh", mobileRefreshLimiter, refreshMobile);
+  router.post("/auth/mobile/logout", mobileRefreshLimiter, logoutMobile);
 
   // Authenticated mobile endpoints
-  router.post("/auth/mobile/logout-all", requireAuth, logoutAllMobile);
+  router.post("/auth/mobile/logout-all", mobileActionLimiter, requireAuth, logoutAllMobile);
 
   return router;
 }
