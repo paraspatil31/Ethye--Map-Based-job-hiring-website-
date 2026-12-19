@@ -1,6 +1,6 @@
 # ==============================================================================
 # JobNearby Server Production Dockerfile (OPS-002)
-# Multi-stage, minimal, non-root Node 22 Alpine container
+# Multi-stage, minimal, non-root Node 24 Alpine container
 #
 # Build from workspace root:
 #   docker build -t ethye-server:latest -f apps/server/Dockerfile .
@@ -10,7 +10,7 @@
 # ==============================================================================
 
 # --- Stage 1: Build & Bundle ---
-FROM node:22-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -34,7 +34,7 @@ RUN pnpm --filter @workspace/server run build
 RUN pnpm --filter @workspace/server --prod deploy /app/deploy
 
 # --- Stage 2: Production Runtime ---
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 
 WORKDIR /app
 
