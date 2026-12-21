@@ -4,6 +4,7 @@ import {
   saveLastLocation,
   getLastLocation,
   clearLastLocation,
+  formatShareUrlCoords,
 } from "../lib/locationStorage.js";
 
 class MockLocalStorage {
@@ -104,5 +105,26 @@ describe("SEC: Location Storage Privacy", () => {
     clearLastLocation();
     assert.equal(getLastLocation(), null);
     assert.equal(mockStorage.getItem("jobnearby_last_location"), null);
+  });
+
+  it("rounds live GPS coordinates to 2 decimals in shareable URLs while keeping hub precision", () => {
+    const gps = { lat: 18.5074123, lng: 73.8077891 };
+    assert.deepEqual(formatShareUrlCoords(gps, gps), {
+      lat: "18.51",
+      lng: "73.81",
+    });
+
+    // Chosen neighborhood / city hub away from live GPS keeps 4 decimals
+    const hub = { lat: 18.559, lng: 73.7868 };
+    assert.deepEqual(formatShareUrlCoords(hub, gps), {
+      lat: "18.5590",
+      lng: "73.7868",
+    });
+
+    // When no GPS position is active, map center keeps 4 decimals
+    assert.deepEqual(formatShareUrlCoords(hub, null), {
+      lat: "18.5590",
+      lng: "73.7868",
+    });
   });
 });

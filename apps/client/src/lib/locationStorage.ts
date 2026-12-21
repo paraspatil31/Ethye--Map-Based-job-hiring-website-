@@ -30,6 +30,26 @@ function roundCoarse(coord: number): number {
   return Math.round(coord * 100) / 100; // ~1.1 km precision for persisted area
 }
 
+/**
+ * Format coordinates for shareable /explore URLs.
+ * Rounds live GPS positions to 2 decimals (~1.1 km) while preserving 4 decimals
+ * (~11 m) for explicitly chosen neighborhoods, city hubs, or panned map centers.
+ */
+export function formatShareUrlCoords(
+  center: { lat: number; lng: number },
+  userPos: { lat: number; lng: number } | null
+): { lat: string; lng: string } {
+  const isLiveGps =
+    userPos !== null &&
+    Math.abs(center.lat - userPos.lat) < 0.0001 &&
+    Math.abs(center.lng - userPos.lng) < 0.0001;
+  const precision = isLiveGps ? 2 : 4;
+  return {
+    lat: center.lat.toFixed(precision),
+    lng: center.lng.toFixed(precision),
+  };
+}
+
 export const DEFAULT_FALLBACK_LOCATION: StoredLocation = {
   lat: 18.5204,
   lng: 73.8567,

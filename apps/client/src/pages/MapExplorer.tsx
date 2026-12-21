@@ -57,6 +57,7 @@ import { formatDistanceMeters } from "@/lib/format";
 import {
   getLastLocation,
   saveLastLocation,
+  formatShareUrlCoords,
   checkGeolocationPermission,
   DEFAULT_FALLBACK_LOCATION,
 } from "@/lib/locationStorage";
@@ -1149,8 +1150,10 @@ export default function MapExplorer() {
     if (locating || geocoding) return;
     const sp = new URLSearchParams();
     if (mapLayer !== "businesses") sp.set("tab", mapLayer);
-    sp.set("lat", effectiveCenter.lat.toFixed(4));
-    sp.set("lng", effectiveCenter.lng.toFixed(4));
+    // Round live GPS coordinates to ~1.1 km in shareable URLs to avoid exposing precise user location.
+    const shareCoords = formatShareUrlCoords(effectiveCenter, userPos);
+    sp.set("lat", shareCoords.lat);
+    sp.set("lng", shareCoords.lng);
     sp.set("r", String(radius[0]));
     if (categoryFilter && categoryFilter !== "all") sp.set("cat", categoryFilter);
     if (typeFilter && typeFilter !== "all") sp.set("type", typeFilter);
