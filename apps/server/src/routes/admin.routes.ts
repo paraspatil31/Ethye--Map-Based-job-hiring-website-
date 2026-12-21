@@ -1,4 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
+import cookieParser from "cookie-parser";
 import {
   requireAuth,
   requireAdmin,
@@ -113,6 +114,7 @@ const adminApiLimiter = createLimiter({
 
 // Apply production gate and IP allow-list globally to all /api/admin routes
 router.use(adminProductionGate);
+router.use(cookieParser());
 router.use(adminIpAllowlist);
 
 // --- Admin Authentication Routes ---

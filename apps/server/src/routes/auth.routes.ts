@@ -1,4 +1,5 @@
 import { Router } from "express";
+import cookieParser from "cookie-parser";
 import { rateLimit } from "express-rate-limit";
 import {
   register,
@@ -45,6 +46,7 @@ export function createAuthRouter(store?: IRateLimitStore) {
     legacyHeaders: false,
     skip: () => abuseConfig.rateLimitsDisabled,
   });
+  router.use("/auth", cookieParser());
   router.use("/auth", authBaseLimiter);
 
   const registerIpLimiter = createLimiter({
