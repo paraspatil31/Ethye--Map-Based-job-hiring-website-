@@ -191,4 +191,22 @@ describe("ETHYE COMPLETE SECURITY HARDENING & PENETRATION TESTS", () => {
       refreshAbuseConfig();
     }
   });
+
+  it("blocks cross-site CSRF requests on cookie-authenticated auth endpoints", async () => {
+    const crossSiteRes = await fetch(`${baseUrl}/auth/refresh`, {
+      method: "POST",
+      headers: { "Sec-Fetch-Site": "cross-site" },
+    });
+    assert.equal(crossSiteRes.status, 403);
+    const crossSiteBody = (await crossSiteRes.json()) as { error?: { code?: string } };
+    assert.equal(crossSiteBody.error?.code, "FORBIDDEN_ORIGIN");
+
+    const evilOriginRes = await fetch(`${baseUrl}/auth/logout`, {
+      method: "POST",
+      headers: { Origin: "https://evil.example.com" },
+    });
+    assert.equal(evilOriginRes.status, 403);
+    const evilOriginBody = (await evilOriginRes.json()) as { error?: { code?: string } };
+    assert.equal(evilOriginBody.error?.code, "FORBIDDEN_ORIGIN");
+  });
 });

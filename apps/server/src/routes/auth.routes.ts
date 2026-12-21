@@ -35,8 +35,10 @@ import { AppError } from "../middlewares/error.middleware.js";
 import { normalizeEmail } from "../utils/email.js";
 
 function requireTrustedOriginForCookieAuth(req: Request, _res: Response, next: NextFunction): void {
-  if (process.env["NODE_ENV"] !== "production") {
-    next();
+  // Block cross-site browser requests unconditionally via Fetch Metadata header.
+  const fetchSite = req.headers["sec-fetch-site"];
+  if (typeof fetchSite === "string" && fetchSite.toLowerCase() === "cross-site") {
+    next(new AppError(403, "Cross-site cookie request blocked", "FORBIDDEN_ORIGIN"));
     return;
   }
 
@@ -55,6 +57,7 @@ function requireTrustedOriginForCookieAuth(req: Request, _res: Response, next: N
     }
   }
 
+  // Always validate Origin/Referer when present (not only in production).
   if (candidateOrigin && !getAllowedOrigins().includes(candidateOrigin)) {
     next(new AppError(403, "Untrusted request origin", "FORBIDDEN_ORIGIN"));
     return;
