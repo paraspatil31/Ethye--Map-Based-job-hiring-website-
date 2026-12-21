@@ -44,13 +44,14 @@ describe("ETHYE COMPLETE SECURITY HARDENING & PENETRATION TESTS", () => {
     const csp = res.headers.get("content-security-policy") || "";
     assert.ok(csp.includes("object-src 'none'"));
     assert.ok(csp.includes("frame-ancestors 'none'"));
-    const scriptSrc =
+    const scriptSrc = new Set(
       csp
         .split(";")
         .map((d) => d.trim())
         .find((d) => d.startsWith("script-src "))
-        ?.split(/\s+/) ?? [];
-    assert.ok(scriptSrc.includes("https://accounts.google.com"));
+        ?.split(/\s+/) ?? []
+    );
+    assert.ok(scriptSrc.has("https://accounts.google.com"));
   });
 
   it("prevents ReDoS, NoSQL operator injection, and NaN pagination on job search endpoints", async () => {
