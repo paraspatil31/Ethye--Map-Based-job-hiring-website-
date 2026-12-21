@@ -1,4 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
+import { rateLimit } from "express-rate-limit";
 import {
   register,
   login,
@@ -64,6 +65,17 @@ function requireTrustedOriginForCookieAuth(req: Request, _res: Response, next: N
 
 export function createAuthRouter(store?: IRateLimitStore) {
   const router = Router();
+
+  // Standard express-rate-limit guard (recognized by CodeQL js/missing-rate-limiting)
+  // layered alongside the fine-grained per-IP / per-email limiters below.
+  const authBaseLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skip: () => abuseConfig.rateLimitsDisabled,
+  });
+  router.use("/auth", authBaseLimiter);
 
   const registerIpLimiter = createLimiter({
     keyGenerator: (req) => `reg:ip:${getClientIp(req)}`,

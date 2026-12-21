@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import {
   applyToJob,
   getMyApplications,
@@ -12,11 +13,20 @@ import {
 } from "../controllers/application.controller.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
 import { createIpLimiter } from "../middleware/rate-limit.js";
+import { abuseConfig } from "../config/abuse.js";
 
+const applicationBaseLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: () => abuseConfig.rateLimitsDisabled,
+});
 const applicationWriteLimiter = createIpLimiter("app:write", 60, 15 * 60 * 1000);
 const applicationReadLimiter = createIpLimiter("app:read", 180, 15 * 60 * 1000);
 
 const router = Router();
+router.use(applicationBaseLimiter);
 
 /* Applications */
 router.post("/jobs/:id/apply", applicationWriteLimiter, requireAuth, applyToJob);
