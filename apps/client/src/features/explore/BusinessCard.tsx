@@ -95,41 +95,38 @@ export function BusinessCard({
   const locality = extractShortLocality(business.address);
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onSelect(business)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect(business);
-        }
-      }}
-      className={`w-full text-left rounded-2xl bg-white border p-3.5 transition-all cursor-pointer ${
+    <article
+      className={`w-full text-left rounded-2xl bg-white border p-3.5 transition-all ${
         isSelected
           ? "border-[#FAC114] ring-2 ring-[#FAC114]/35 shadow-md"
           : "border-[#EEE4D1] hover:border-[#FAC114]/70 shadow-2xs hover:shadow-sm"
       }`}
     >
-      <div className="flex gap-3">
-        {/* Left Square Thumbnail */}
-        <div className="w-24 h-24 rounded-xl overflow-hidden bg-[#FFF8E8] flex-shrink-0 border border-[#EEE4D1] relative flex items-center justify-center">
-          {thumbUrl ? (
-            <img
-              src={thumbUrl}
-              alt={business.name}
-              loading="lazy"
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <LocalShopIllustration variant={shopVariant} className="w-20 h-16" />
-          )}
-        </div>
+      <div className="flex gap-3 items-start">
+        <button
+          type="button"
+          onClick={() => onSelect(business)}
+          aria-pressed={isSelected}
+          aria-label={`Focus ${business.name} on map`}
+          className="flex-1 min-w-0 flex gap-3 text-left cursor-pointer rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FAC114]"
+        >
+          {/* Left Square Thumbnail */}
+          <div className="w-24 h-24 rounded-xl overflow-hidden bg-[#FFF8E8] flex-shrink-0 border border-[#EEE4D1] relative flex items-center justify-center">
+            {thumbUrl ? (
+              <img
+                src={thumbUrl}
+                alt={business.name}
+                loading="lazy"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <LocalShopIllustration variant={shopVariant} className="w-20 h-16" />
+            )}
+          </div>
 
-        {/* Right Info Stack */}
-        <div className="flex-1 min-w-0 flex flex-col">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex items-center gap-1">
+          {/* Right Info Stack */}
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="min-w-0 flex items-center gap-1 pr-1">
               <h3 className="font-bold text-[15px] text-[#202B42] truncate leading-snug">
                 {business.name}
               </h3>
@@ -141,52 +138,48 @@ export function BusinessCard({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleSave(business._id);
-              }}
-              aria-label={isSaved ? "Remove bookmark" : "Save business"}
-              aria-pressed={isSaved}
-              className="p-1 -mr-1 -mt-0.5 rounded-lg text-[#647084] hover:text-[#202B42] hover:bg-[#FFF3D6]/70 transition-colors flex-shrink-0"
-            >
-              <Bookmark
-                className={`w-4 h-4 ${isSaved ? "fill-[#FAC114] text-[#F5A623]" : ""}`}
-              />
-            </button>
-          </div>
+            <p className="text-xs text-[#647084] font-medium truncate">{typeLabel}</p>
 
-          <p className="text-xs text-[#647084] font-medium truncate">{typeLabel}</p>
-
-          <div className="flex items-center gap-1 text-xs text-[#647084] mt-1.5">
-            <MapPin className="w-3.5 h-3.5 text-[#F5A623] flex-shrink-0" />
-            <span className="truncate">
-              {distanceKm !== null ? `${distanceKm.toFixed(1)} km • ` : ""}
-              {locality}
-            </span>
-          </div>
-
-          {business.isOpenNow !== undefined && business.isOpenNow !== null && (
-            <div className="flex items-center gap-1 text-xs font-semibold mt-1">
-              <Clock
-                className={`w-3.5 h-3.5 flex-shrink-0 ${
-                  business.isOpenNow ? "text-[#269B58]" : "text-[#647084]"
-                }`}
-              />
-              <span className={business.isOpenNow ? "text-[#269B58]" : "text-[#647084]"}>
-                {business.isOpenNow ? "Open" : "Closed"}
+            <div className="flex items-center gap-1 text-xs text-[#647084] mt-1.5">
+              <MapPin className="w-3.5 h-3.5 text-[#F5A623] flex-shrink-0" />
+              <span className="truncate">
+                {distanceKm !== null ? `${distanceKm.toFixed(1)} km • ` : ""}
+                {locality}
               </span>
             </div>
-          )}
-        </div>
+
+            {business.isOpenNow !== undefined && business.isOpenNow !== null && (
+              <div className="flex items-center gap-1 text-xs font-semibold mt-1">
+                <Clock
+                  className={`w-3.5 h-3.5 flex-shrink-0 ${
+                    business.isOpenNow ? "text-[#269B58]" : "text-[#647084]"
+                  }`}
+                />
+                <span className={business.isOpenNow ? "text-[#269B58]" : "text-[#647084]"}>
+                  {business.isOpenNow ? "Open" : "Closed"}
+                </span>
+              </div>
+            )}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onToggleSave(business._id)}
+          aria-label={isSaved ? "Remove bookmark" : "Save business"}
+          aria-pressed={isSaved}
+          className="p-1 -mr-1 -mt-0.5 rounded-lg text-[#647084] hover:text-[#202B42] hover:bg-[#FFF3D6]/70 transition-colors flex-shrink-0"
+        >
+          <Bookmark
+            className={`w-4 h-4 ${isSaved ? "fill-[#FAC114] text-[#F5A623]" : ""}`}
+          />
+        </button>
       </div>
 
       {/* Active Offer Pill */}
       {business.hasActiveOffer && (
         <Link
           href={`/businesses/${business._id}`}
-          onClick={(e) => e.stopPropagation()}
           className="mt-2.5 px-2.5 py-1.5 rounded-xl bg-[#FFF8E8] border border-[#EEE4D1] flex items-center justify-between gap-2 text-xs font-semibold text-[#202B42] hover:bg-[#FFF3D6] transition-colors"
         >
           <span className="flex items-center gap-1.5 min-w-0">
@@ -202,12 +195,11 @@ export function BusinessCard({
       {/* Primary Action */}
       <Link
         href={`/businesses/${business._id}`}
-        onClick={(e) => e.stopPropagation()}
         className="mt-2.5 w-full h-9 rounded-xl bg-[#FAC114] hover:bg-[#F5A623] text-[#202B42] font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
       >
         <span>View details</span>
         <ArrowRight className="w-3.5 h-3.5" />
       </Link>
-    </div>
+    </article>
   );
 }

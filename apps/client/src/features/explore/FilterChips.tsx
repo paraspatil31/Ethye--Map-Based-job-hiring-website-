@@ -11,6 +11,9 @@ interface FilterChipsProps {
   onQuickRadius5Km: () => void;
   onOpenAdvancedFilters: () => void;
   hasActiveAdvancedFilters: boolean;
+  jobCategories?: Array<{ name: string; count: number }>;
+  jobCategory?: string;
+  onJobCategoryChange?: (category: string) => void;
 }
 
 export function FilterChips({
@@ -23,11 +26,49 @@ export function FilterChips({
   onQuickRadius5Km,
   onOpenAdvancedFilters,
   hasActiveAdvancedFilters,
+  jobCategories = [],
+  jobCategory = "all",
+  onJobCategoryChange,
 }: FilterChipsProps) {
   const is5Km = radiusKm === 5;
 
   return (
     <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none flex-nowrap">
+      {activeTab === "jobs" && onJobCategoryChange && jobCategories.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-pressed={jobCategory === "all"}
+            onClick={() => onJobCategoryChange("all")}
+            className={`flex-shrink-0 h-8 px-3 rounded-full text-xs font-semibold border transition-colors ${
+              jobCategory === "all"
+                ? "bg-[#FFF3D6] border-[#FAC114] text-[#202B42]"
+                : "bg-white border-[#EEE4D1] text-[#202B42] hover:bg-[#FFF3D6]/50"
+            }`}
+          >
+            All
+          </button>
+          {jobCategories.map((cat) => {
+            const isSelected = jobCategory.toLowerCase() === cat.name.toLowerCase();
+            return (
+              <button
+                key={cat.name}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => onJobCategoryChange(isSelected ? "all" : cat.name)}
+                className={`flex-shrink-0 h-8 px-3 rounded-full text-xs font-semibold border transition-colors ${
+                  isSelected
+                    ? "bg-[#FFF3D6] border-[#FAC114] text-[#202B42]"
+                    : "bg-white border-[#EEE4D1] text-[#202B42] hover:bg-[#FFF3D6]/50"
+                }`}
+              >
+                {cat.name}
+              </button>
+            );
+          })}
+        </>
+      )}
+
       {activeTab !== "jobs" && (
         <>
           <button

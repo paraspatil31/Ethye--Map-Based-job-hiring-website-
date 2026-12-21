@@ -171,13 +171,22 @@ export function BusinessMapMarkers({
           ? getBusinessTypeLabel(biz.businessType, "en")
           : biz.category;
 
+        const markerLabel = `${biz.name} — ${typeLabel}${
+          dist !== null ? `, ${dist.toFixed(1)} km away` : ""
+        }${biz.hasActiveOffer ? `, ${biz.activeOfferTitle || "live offer"}` : ""}`;
+
         return (
           <Marker
             key={`biz-${biz._id}-${showBanners ? "b" : "p"}-${isSelected ? "s" : "n"}`}
             position={[lat, lng]}
             icon={icon}
+            title={markerLabel}
+            alt={markerLabel}
             zIndexOffset={isSelected ? 1000 : biz.isFeatured ? 400 : biz.hasActiveOffer ? 200 : 100}
             eventHandlers={{
+              add: (e) => {
+                e.target.getElement()?.setAttribute("aria-label", markerLabel);
+              },
               click: () => onSelectBusiness(biz),
             }}
           >

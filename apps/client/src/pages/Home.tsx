@@ -18,8 +18,8 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import {
   matchesHomeCategory,
   type HomeMapCategory,
-  type JobPin,
-} from "@/components/JobMap";
+} from "@/lib/homeCategory";
+import type { JobPin } from "@/components/JobMap";
 import { getMockExploreBusinesses } from "@/features/explore/mockExploreData";
 import {
   haversineDistanceKm,

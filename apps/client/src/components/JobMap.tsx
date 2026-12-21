@@ -21,14 +21,9 @@ const DEFAULT_CENTER: { lat: number; lng: number } = {
   lng: DEFAULT_FALLBACK_LOCATION.lng,
 };
 
-export type HomeMapCategory =
-  | "all"
-  | "grocery"
-  | "food"
-  | "healthcare"
-  | "fashion"
-  | "services"
-  | "jobs";
+import { matchesHomeCategory, type HomeMapCategory } from "@/lib/homeCategory";
+
+export { matchesHomeCategory, type HomeMapCategory };
 
 export interface CategoryLegendItem {
   name: string;
@@ -160,33 +155,6 @@ function InvalidateMapSize({ trigger }: { trigger?: unknown }) {
     };
   }, [map, trigger]);
   return null;
-}
-
-export function matchesHomeCategory(
-  biz: BusinessMapPin,
-  cat: HomeMapCategory
-): boolean {
-  if (cat === "all") return true;
-  if (cat === "jobs") return false;
-  switch (cat) {
-    case "grocery":
-      return biz.businessType === "grocery_kirana";
-    case "food":
-      return biz.businessType === "food_cafe";
-    case "healthcare":
-      return biz.businessType === "pharmacy_clinic";
-    case "fashion":
-      return biz.businessType === "fashion_clothing";
-    case "services":
-      return (
-        biz.businessType === "home_hardware" ||
-        biz.businessType === "auto_repair" ||
-        biz.businessType === "salon_beauty" ||
-        biz.businessType === "electronics_mobile"
-      );
-    default:
-      return true;
-  }
 }
 
 interface JobMapProps {
@@ -387,7 +355,17 @@ export default function JobMap({
               dashArray: "6 4",
             }}
           />
-          <Marker position={[userPos.lat, userPos.lng]} icon={makeUserIcon()}>
+          <Marker
+            position={[userPos.lat, userPos.lng]}
+            icon={makeUserIcon()}
+            title="Your current location"
+            alt="Your current location"
+            eventHandlers={{
+              add: (e) => {
+                e.target.getElement()?.setAttribute("aria-label", "Your current location");
+              },
+            }}
+          >
             <Popup>
               <div style={{ fontSize: 13, fontWeight: 700, color: "#0F172A" }}>You are here</div>
             </Popup>
@@ -396,7 +374,17 @@ export default function JobMap({
       )}
 
       {!userPos && (
-        <Marker position={mapCenter} icon={makeUserIcon()}>
+        <Marker
+          position={mapCenter}
+          icon={makeUserIcon()}
+          title="Selected map area center"
+          alt="Selected map area center"
+          eventHandlers={{
+            add: (e) => {
+              e.target.getElement()?.setAttribute("aria-label", "Selected map area center");
+            },
+          }}
+        >
           <Popup>
             <div style={{ fontSize: 12, color: "#64748b" }}>
               Showing local area (Enable GPS for live location)

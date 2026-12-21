@@ -1,27 +1,21 @@
-import * as WorkboxPkg from "workbox-window";
+import type { Workbox as WorkboxClass } from "workbox-window";
 
-// In browser/Vite bundler Workbox is a named export; in Node/tsx it is on .default.
-const Workbox =
-  "Workbox" in WorkboxPkg
-    ? WorkboxPkg.Workbox
-    : ((WorkboxPkg as Record<string, any>).default?.Workbox ??
-       (WorkboxPkg as Record<string, any>).default);
-
-export type WorkboxType = InstanceType<typeof WorkboxPkg.Workbox>;
+export type WorkboxType = WorkboxClass;
 
 type PwaUpdateCallback = (reload: () => void) => void;
 type PwaOfflineReadyCallback = () => void;
 
 let wb: WorkboxType | null = null;
+let wbInitPromise: Promise<WorkboxType | null> | null = null;
 const updateCallbacks = new Set<PwaUpdateCallback>();
 const offlineReadyCallbacks = new Set<PwaOfflineReadyCallback>();
 
 /**
  * Register service worker and wire update & offline ready callbacks.
  */
-export function registerPwa(): WorkboxType | null {
+export function registerPwa(): Promise<WorkboxType | null> {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
-    return null;
+    return Promise.resolve(null);
   }
 
   // Only run in production unless explicitly enabled for testing/dev
@@ -29,39 +23,52 @@ export function registerPwa(): WorkboxType | null {
   const isPwaDevEnabled = import.meta.env.VITE_PWA_DEV === "true";
 
   if (isDev && !isPwaDevEnabled) {
-    return null;
+    return Promise.resolve(null);
   }
 
-  if (!wb) {
-    const instance = new Workbox("/sw.js", { scope: "/" });
-    wb = instance;
+  if (wb) {
+    return Promise.resolve(wb);
+  }
 
-    instance.addEventListener("waiting", () => {
-      for (const cb of updateCallbacks) {
-        cb(() => {
-          instance.messageSkipWaiting();
-          instance.addEventListener("controlling", () => {
-            window.location.reload();
-          });
+  if (!wbInitPromise) {
+    // Dynamic import keeps workbox-window out of Node/tsx tests (which load its UMD main entry)
+    // and out of the initial JS bundle while using the named ESM export in Vite builds.
+    wbInitPromise = import("workbox-window")
+      .then(({ Workbox }) => {
+        const instance = new Workbox("/sw.js", { scope: "/" });
+
+        instance.addEventListener("waiting", () => {
+          for (const cb of updateCallbacks) {
+            cb(() => {
+              instance.messageSkipWaiting();
+              instance.addEventListener("controlling", () => {
+                window.location.reload();
+              });
+            });
+          }
         });
-      }
-    });
 
-    instance.addEventListener("activated", (event: any) => {
-      if (!event.isUpdate) {
-        for (const cb of offlineReadyCallbacks) {
-          cb();
-        }
-      }
-    });
+        instance.addEventListener("activated", (event: any) => {
+          if (!event.isUpdate) {
+            for (const cb of offlineReadyCallbacks) {
+              cb();
+            }
+          }
+        });
 
-    // Register service worker
-    instance.register().catch((err: unknown) => {
-      console.warn("[PWA] Service worker registration failed:", err);
-    });
+        return instance.register().then(() => {
+          wb = instance;
+          return instance;
+        });
+      })
+      .catch((err: unknown) => {
+        wbInitPromise = null;
+        console.warn("[PWA] Service worker registration failed:", err);
+        return null;
+      });
   }
 
-  return wb;
+  return wbInitPromise;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { MapPin, IndianRupee, Clock, CheckCircle2, ArrowRight, Loader2 } from "lucide-react";
+import { MapPin, Clock, CheckCircle2, ArrowRight, Loader2 } from "lucide-react";
 
 export interface ExploreJob {
   id: string;
@@ -66,8 +66,7 @@ export function JobCard({
           <p className="text-xs text-[#647084] font-medium truncate">{job.company}</p>
 
           <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">
-            <span className="inline-flex items-center gap-0.5 font-bold text-[#269B58] bg-[#269B58]/10 border border-[#269B58]/25 px-2 py-0.5 rounded-full">
-              <IndianRupee className="w-3 h-3" />
+            <span className="inline-flex items-center font-bold text-[#269B58] bg-[#269B58]/10 border border-[#269B58]/25 px-2 py-0.5 rounded-full">
               {job.salary}
             </span>
             <span className="px-2 py-0.5 rounded-full bg-[#FFF8E8] border border-[#EEE4D1] text-[#202B42] font-semibold text-[11px] capitalize">

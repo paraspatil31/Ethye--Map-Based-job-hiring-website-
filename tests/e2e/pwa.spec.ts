@@ -13,8 +13,8 @@ test.describe("PWA-001: Installable PWA with Offline Shell", () => {
     expect(res.status()).toBe(200);
 
     const manifest = await res.json();
-    expect(manifest.name).toBe("JobNearby — Local Jobs & Hiring");
-    expect(manifest.short_name).toBe("JobNearby");
+    expect(manifest.name).toBe("Ethye — Local Shops, Offers & Jobs");
+    expect(manifest.short_name).toBe("Ethye");
     expect(manifest.start_url).toBe("/?source=pwa");
     expect(manifest.display).toBe("standalone");
     expect(manifest.theme_color).toBe("#F59E0B");
@@ -46,7 +46,7 @@ test.describe("PWA-001: Installable PWA with Offline Shell", () => {
     context,
   }) => {
     // A. Online warm-up to populate caches & register SW
-    await page.goto("/explore");
+    await page.goto("/explore?tab=jobs");
     await page.waitForLoadState("networkidle");
     await page.evaluate(async () => {
       if ("serviceWorker" in navigator) {
@@ -54,9 +54,15 @@ test.describe("PWA-001: Installable PWA with Offline Shell", () => {
       }
     });
 
-    // Wait for jobs to render
-    const jobCard = page.locator('[data-testid="job-card"]').first();
-    await jobCard.waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+    // On mobile viewport (pwa project: 390x844), expand bottom sheet so job cards are visible
+    const warmUpExpandBtn = page.locator('[data-testid="bottom-sheet-snap-half"]');
+    if (await warmUpExpandBtn.isVisible()) {
+      await warmUpExpandBtn.click();
+    }
+
+    // Wait for jobs to render (eliminates the wasted 15s timeout on the default Businesses tab)
+    const jobCard = page.locator('[data-testid="job-card"]:visible').first();
+    await expect(jobCard).toBeVisible({ timeout: 15000 });
 
     // B. Switch to offline mode
     await context.setOffline(true);

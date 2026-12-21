@@ -150,6 +150,9 @@ export function ExploreSidebar({
           onQuickRadius5Km={() => onRadiusChange(radiusKm === 5 ? 10 : 5)}
           onOpenAdvancedFilters={() => setAdvancedOpen((v) => !v)}
           hasActiveAdvancedFilters={advancedOpen || Boolean(selectedCity) || radiusKm !== 5 || jobCategory !== "all" || jobType !== "all"}
+          jobCategories={jobCategories}
+          jobCategory={jobCategory}
+          onJobCategoryChange={onJobCategoryChange}
         />
 
         {/* Collapsible Advanced Filters */}
@@ -281,7 +284,14 @@ export function ExploreSidebar({
             </button>
           </div>
         ) : isLoading ? (
-          <div className="space-y-3" aria-busy="true" aria-label="Loading nearby results">
+          <div
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+            aria-label="Loading nearby results"
+            className="space-y-3"
+          >
+            <span className="sr-only">Loading nearby results…</span>
             {[1, 2, 3].map((n) => (
               <div
                 key={n}

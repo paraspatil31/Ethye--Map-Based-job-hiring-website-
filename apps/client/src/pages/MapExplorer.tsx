@@ -3,7 +3,7 @@ import { useLocation, useSearch, Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MapPin, Search, Briefcase,
-  Clock, IndianRupee, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, X,
+  Clock, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, X,
   Navigation, Loader2, Check, Compass, ShieldCheck,
   AlertCircle, FileText,
   WifiOff, Plus, Minus, Crosshair,
@@ -430,7 +430,7 @@ export default function MapExplorer() {
     const sp = new URLSearchParams(searchStr);
     const tab = sp.get("tab");
     if (tab === "offers") return "offers";
-    if (tab === "jobs" || sp.get("type") || sp.get("category")) return "jobs";
+    if (tab === "jobs" || sp.get("type") || sp.get("cat") || sp.get("category")) return "jobs";
     return "businesses";
   });
   const [businessTypeFilter, setBusinessTypeFilter] = useState<string>(() => {
@@ -1148,6 +1148,7 @@ export default function MapExplorer() {
   useEffect(() => {
     if (locating || geocoding) return;
     const sp = new URLSearchParams();
+    if (mapLayer !== "businesses") sp.set("tab", mapLayer);
     sp.set("lat", effectiveCenter.lat.toFixed(4));
     sp.set("lng", effectiveCenter.lng.toFixed(4));
     sp.set("r", String(radius[0]));
@@ -1158,6 +1159,7 @@ export default function MapExplorer() {
     const newUrl = `${window.location.pathname}?${newQuery}`;
     window.history.replaceState(null, "", newUrl);
   }, [
+    mapLayer,
     effectiveCenter.lat,
     effectiveCenter.lng,
     radius,
@@ -1386,7 +1388,17 @@ export default function MapExplorer() {
                       dashArray: "6 4",
                     }}
                   />
-                  <Marker position={[userPos.lat, userPos.lng]} icon={makeUserIcon()}>
+                  <Marker
+                    position={[userPos.lat, userPos.lng]}
+                    icon={makeUserIcon()}
+                    title="Your current location"
+                    alt="Your current location"
+                    eventHandlers={{
+                      add: (e) => {
+                        e.target.getElement()?.setAttribute("aria-label", "Your current location");
+                      },
+                    }}
+                  >
                     <Popup>
                       <div className="p-1 font-sans font-bold text-xs text-slate-900">
                         You are here
@@ -1590,9 +1602,8 @@ export default function MapExplorer() {
                         </div>
                         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                           {job.salary && (
-                            <span className="text-xs font-bold text-foreground bg-secondary/80 border border-border/70 px-2 py-0.5 rounded-md flex items-center gap-0.5 shadow-2xs">
-                              <IndianRupee className="w-3 h-3 text-primary" />
-                              {job.salary.replace(/^₹\s*/, "")}
+                            <span className="text-xs font-bold text-foreground bg-secondary/80 border border-border/70 px-2 py-0.5 rounded-md flex items-center shadow-2xs">
+                              {job.salary}
                             </span>
                           )}
                           {job.distanceM > 0 && (
@@ -1760,13 +1771,21 @@ export default function MapExplorer() {
               radiusKm={radius[0] ?? 5}
               onQuickRadius5Km={() => handleRadiusChange([radius[0] === 5 ? 10 : 5])}
               onOpenAdvancedFilters={() => setAreaModalOpen(true)}
-              hasActiveAdvancedFilters={radius[0] !== 5}
+              hasActiveAdvancedFilters={radius[0] !== 5 || categoryFilter !== "all"}
+              jobCategories={categories}
+              jobCategory={categoryFilter}
+              onJobCategoryChange={setCategoryFilter}
             />
           </div>
         )}
 
         {/* Mobile Bottom Sheet Cards */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-3 pb-20 overscroll-contain bg-slate-50/70">
+        <div
+          role="region"
+          aria-label="Explore results"
+          tabIndex={0}
+          className="flex-1 overflow-y-auto p-3 space-y-3 pb-20 overscroll-contain bg-slate-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+        >
           {!online && (
             <div
               data-testid="saved-results-timestamp-mobile"

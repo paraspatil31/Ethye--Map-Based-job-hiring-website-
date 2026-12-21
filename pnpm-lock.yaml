@@ -447,6 +447,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@opentelemetry/api':
+        specifier: ^1.10.0
+        version: 1.10.0
       '@sentry/node':
         specifier: ^11.27.0
         version: 11.27.0(rollup@4.60.3)
