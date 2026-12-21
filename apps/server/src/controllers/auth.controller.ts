@@ -136,7 +136,14 @@ export async function register(
       next(new AppError(400, "Location must be at least 2 characters"));
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (
+      email.length > 254 ||
+      /\s/.test(email) ||
+      email.indexOf("@") <= 0 ||
+      email.indexOf("@") !== email.lastIndexOf("@") ||
+      email.indexOf(".", email.indexOf("@") + 2) === -1 ||
+      email.endsWith(".")
+    ) {
       next(new AppError(400, "Invalid email address"));
       return;
     }

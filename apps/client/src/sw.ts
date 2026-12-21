@@ -114,8 +114,10 @@ if (import.meta.env.VITE_SW_KILL === "true") {
   // C. Map Tiles (CacheFirst — only tiles explicitly viewed, compliant with OSM policy)
   registerRoute(
     ({ url }) =>
-      url.hostname.includes("tile.openstreetmap.org") ||
-      url.hostname.includes("cartocdn.com"),
+      url.hostname === "tile.openstreetmap.org" ||
+      url.hostname.endsWith(".tile.openstreetmap.org") ||
+      url.hostname === "cartocdn.com" ||
+      url.hostname.endsWith(".cartocdn.com"),
     new CacheFirst({
       cacheName: "map-tiles-cache-v1",
       plugins: [

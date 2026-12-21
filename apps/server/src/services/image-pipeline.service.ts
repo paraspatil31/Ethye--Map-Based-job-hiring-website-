@@ -14,7 +14,7 @@ export interface ProcessedImageResult {
  * Validates image magic bytes (JPEG, PNG, WebP, AVIF/HEIF).
  */
 export function hasValidImageMagicBytes(buf: Buffer): boolean {
-  if (buf.length < 12) return false;
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
   // JPEG: FF D8 FF
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
   // PNG: 89 50 4E 47 0D 0A 1A 0A

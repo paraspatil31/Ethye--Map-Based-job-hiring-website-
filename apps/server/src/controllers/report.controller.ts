@@ -125,14 +125,20 @@ export async function getReports(
   next: NextFunction
 ): Promise<void> {
   try {
-    const { status = "pending", page = "1", limit = "20" } = req.query as {
-      status?: string;
-      page?: string;
-      limit?: string;
-    };
+    const rawStatus = req.query["status"];
+    const rawPage = req.query["page"];
+    const rawLimit = req.query["limit"];
+    const status = typeof rawStatus === "string" ? rawStatus : "pending";
+    const page = typeof rawPage === "string" ? rawPage : "1";
+    const limit = typeof rawLimit === "string" ? rawLimit : "20";
 
+    const ALLOWED_STATUSES = new Set(["pending", "reviewing", "resolved", "dismissed"]);
     const filter: Record<string, unknown> = {};
     if (status && status !== "all") {
+      if (!ALLOWED_STATUSES.has(status)) {
+        next(new AppError(400, "Invalid report status filter"));
+        return;
+      }
       filter["status"] = status;
     }
 

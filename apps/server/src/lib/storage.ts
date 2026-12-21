@@ -45,7 +45,7 @@ export class LocalStorageService implements IStorageService {
   }
 
   private resolvePath(key: string): string {
-    if (key.includes("..")) {
+    if (typeof key !== "string" || !key || key.includes("..")) {
       throw new Error("Path traversal attempted");
     }
     const sanitizedKey = key.replace(/^\/+/, "");
@@ -61,6 +61,7 @@ export class LocalStorageService implements IStorageService {
   }
 
   verifyToken(data: string, token: string): boolean {
+    if (typeof data !== "string" || typeof token !== "string") return false;
     const expected = this.signToken(data);
     if (token.length !== expected.length) return false;
     return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expected));
