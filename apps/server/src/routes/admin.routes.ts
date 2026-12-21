@@ -112,16 +112,22 @@ const adminApiLimiter = createLimiter({
   max: 120,
 });
 
-// Apply production gate and IP allow-list globally to all /api/admin routes
+// Apply production gate, cookie parsing, IP allow-list, and CSRF origin guard to all /api/admin routes
 router.use(adminProductionGate);
 router.use(cookieParser());
 router.use(adminIpAllowlist);
+router.use((req, res, next) => {
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+    return requireTrustedOriginForCookieAuth(req, res, next);
+  }
+  next();
+});
 
 // --- Admin Authentication Routes ---
 router.post("/auth/login", adminAuthLimiter, adminLogin);
 router.post("/auth/verify-totp", adminAuthLimiter, adminVerifyTotp);
-router.post("/auth/refresh", adminAuthLimiter, requireTrustedOriginForCookieAuth, adminRefresh);
-router.post("/auth/logout", adminAuthLimiter, requireTrustedOriginForCookieAuth, adminLogout);
+router.post("/auth/refresh", adminAuthLimiter, adminRefresh);
+router.post("/auth/logout", adminAuthLimiter, adminLogout);
 
 // --- Protected Admin Routes ---
 // Router-level protection: requireAuth + requireAdmin
@@ -147,7 +153,10 @@ router.patch("/jobs/:id", (req, res, next) => {
   // If destructive action (suspend, remove, restore), require recent reauth
   const action = req.body?.action;
   if (["suspend", "remove", "restore"].includes(action)) {
-    return requireRecentReauth(req, res, () => moderateAdminJob(req, res, next));
+    return requireRecentReauth(req, res, (err) => {
+      if (err) return next(err);
+      return moderateAdminJob(req, res, next);
+    });
   }
   return moderateAdminJob(req, res, next);
 });
@@ -164,7 +173,10 @@ router.get("/offers", listAdminOffers);
 router.patch("/offers/:id", (req, res, next) => {
   const action = req.body?.action;
   if (["remove", "restore"].includes(action)) {
-    return requireRecentReauth(req, res, () => moderateAdminOffer(req, res, next));
+    return requireRecentReauth(req, res, (err) => {
+      if (err) return next(err);
+      return moderateAdminOffer(req, res, next);
+    });
   }
   return moderateAdminOffer(req, res, next);
 });

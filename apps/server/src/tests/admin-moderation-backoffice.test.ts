@@ -610,4 +610,93 @@ describe("ADMIN-001: Admin Backoffice & Moderation Tests", () => {
       assert.equal(user.location, undefined);
     });
   });
+
+  describe("8. Admin CSRF Origin Guard & Destructive Re-auth Enforcement", () => {
+    it("rejects untrusted Origin on admin login, verify-totp, and PATCH routes", async () => {
+      const loginRes = await fetch(`${baseUrl}/admin/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://evil.example.com",
+        },
+        body: JSON.stringify({
+          email: "admin.super@ethye.com",
+          password: "AdminPassword123!",
+        }),
+      });
+      assert.equal(loginRes.status, 403);
+      assert.equal(getCode(await loginRes.json()), "FORBIDDEN_ORIGIN");
+
+      const totpRes = await fetch(`${baseUrl}/admin/auth/verify-totp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://evil.example.com",
+        },
+        body: JSON.stringify({ tempToken: "invalid", code: "000000" }),
+      });
+      assert.equal(totpRes.status, 403);
+      assert.equal(getCode(await totpRes.json()), "FORBIDDEN_ORIGIN");
+
+      const patchJobRes = await fetch(`${baseUrl}/admin/jobs/${targetJob._id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminAccessToken}`,
+          Origin: "https://evil.example.com",
+        },
+        body: JSON.stringify({ action: "suspend" }),
+      });
+      assert.equal(patchJobRes.status, 403);
+      assert.equal(getCode(await patchJobRes.json()), "FORBIDDEN_ORIGIN");
+    });
+
+    it("allows trusted Origin on admin login", async () => {
+      const res = await fetch(`${baseUrl}/admin/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:5173",
+        },
+        body: JSON.stringify({
+          email: "admin.super@ethye.com",
+          password: "AdminPassword123!",
+        }),
+      });
+      assert.equal(res.status, 200);
+    });
+
+    it("blocks suspend, remove, and restore on PATCH /jobs/:id without valid recent reauth", async () => {
+      const beforeJob = await JobModel.findById(targetJob._id).lean();
+      for (const action of ["suspend", "remove", "restore"]) {
+        const res = await fetch(`${baseUrl}/admin/jobs/${targetJob._id}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminAccessToken}`,
+          },
+          body: JSON.stringify({ action }),
+        });
+        assert.equal(res.status, 403, `Expected 403 for action=${action}`);
+        assert.equal(getCode(await res.json()), "REAUTH_REQUIRED");
+      }
+      const afterJob = await JobModel.findById(targetJob._id).lean();
+      assert.equal(afterJob?.status, beforeJob?.status);
+    });
+
+    it("blocks remove and restore on PATCH /offers/:id without valid recent reauth", async () => {
+      for (const action of ["remove", "restore"]) {
+        const res = await fetch(`${baseUrl}/admin/offers/507f1f77bcf86cd799439011`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminAccessToken}`,
+          },
+          body: JSON.stringify({ action }),
+        });
+        assert.equal(res.status, 403, `Expected 403 for offer action=${action}`);
+        assert.equal(getCode(await res.json()), "REAUTH_REQUIRED");
+      }
+    });
+  });
 });

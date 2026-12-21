@@ -33,8 +33,18 @@ export function requireTrustedOriginForCookieAuth(
     }
   }
 
+  // Reject missing Origin/Referer in production for browser state-changing requests.
+  if (!candidateOrigin) {
+    if (process.env["NODE_ENV"] === "production") {
+      next(new AppError(403, "Origin or Referer header required", "FORBIDDEN_ORIGIN"));
+      return;
+    }
+    next();
+    return;
+  }
+
   // Always validate Origin/Referer when present (not only in production).
-  if (candidateOrigin && !getAllowedOrigins().includes(candidateOrigin)) {
+  if (!getAllowedOrigins().includes(candidateOrigin)) {
     next(new AppError(403, "Untrusted request origin", "FORBIDDEN_ORIGIN"));
     return;
   }
