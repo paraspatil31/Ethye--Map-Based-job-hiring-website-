@@ -5,6 +5,7 @@ import {
   requireRecentReauth,
 } from "../middlewares/auth.middleware.js";
 import { AppError } from "../middlewares/error.middleware.js";
+import { requireTrustedOriginForCookieAuth } from "../middlewares/csrf.middleware.js";
 import { createLimiter, getClientIp } from "../middleware/rate-limit.js";
 import {
   listAdminCampaigns,
@@ -117,8 +118,8 @@ router.use(adminIpAllowlist);
 // --- Admin Authentication Routes ---
 router.post("/auth/login", adminAuthLimiter, adminLogin);
 router.post("/auth/verify-totp", adminAuthLimiter, adminVerifyTotp);
-router.post("/auth/refresh", adminAuthLimiter, adminRefresh);
-router.post("/auth/logout", adminLogout);
+router.post("/auth/refresh", adminAuthLimiter, requireTrustedOriginForCookieAuth, adminRefresh);
+router.post("/auth/logout", adminAuthLimiter, requireTrustedOriginForCookieAuth, adminLogout);
 
 // --- Protected Admin Routes ---
 // Router-level protection: requireAuth + requireAdmin

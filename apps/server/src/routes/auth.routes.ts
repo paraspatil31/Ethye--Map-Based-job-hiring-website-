@@ -1,4 +1,4 @@
-import { Router, type Request, type Response, type NextFunction } from "express";
+import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import {
   register,
@@ -30,41 +30,8 @@ import {
   type IRateLimitStore,
 } from "../middleware/rate-limit.js";
 import { abuseConfig } from "../config/abuse.js";
-import { getAllowedOrigins } from "../config/origins.js";
-import { AppError } from "../middlewares/error.middleware.js";
+import { requireTrustedOriginForCookieAuth } from "../middlewares/csrf.middleware.js";
 import { normalizeEmail } from "../utils/email.js";
-
-function requireTrustedOriginForCookieAuth(req: Request, _res: Response, next: NextFunction): void {
-  // Block cross-site browser requests unconditionally via Fetch Metadata header.
-  const fetchSite = req.headers["sec-fetch-site"];
-  if (typeof fetchSite === "string" && fetchSite.toLowerCase() === "cross-site") {
-    next(new AppError(403, "Cross-site cookie request blocked", "FORBIDDEN_ORIGIN"));
-    return;
-  }
-
-  const originHeader = req.headers["origin"];
-  const refererHeader = req.headers["referer"];
-  let candidateOrigin: string | undefined;
-
-  if (typeof originHeader === "string" && originHeader.trim()) {
-    candidateOrigin = originHeader.trim();
-  } else if (typeof refererHeader === "string" && refererHeader.trim()) {
-    try {
-      candidateOrigin = new URL(refererHeader).origin;
-    } catch {
-      next(new AppError(403, "Invalid referer header", "FORBIDDEN_ORIGIN"));
-      return;
-    }
-  }
-
-  // Always validate Origin/Referer when present (not only in production).
-  if (candidateOrigin && !getAllowedOrigins().includes(candidateOrigin)) {
-    next(new AppError(403, "Untrusted request origin", "FORBIDDEN_ORIGIN"));
-    return;
-  }
-
-  next();
-}
 
 export function createAuthRouter(store?: IRateLimitStore) {
   const router = Router();

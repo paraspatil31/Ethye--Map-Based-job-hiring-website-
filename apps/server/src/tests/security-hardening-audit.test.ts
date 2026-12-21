@@ -208,5 +208,22 @@ describe("ETHYE COMPLETE SECURITY HARDENING & PENETRATION TESTS", () => {
     assert.equal(evilOriginRes.status, 403);
     const evilOriginBody = (await evilOriginRes.json()) as { error?: { code?: string } };
     assert.equal(evilOriginBody.error?.code, "FORBIDDEN_ORIGIN");
+
+    // Admin cookie-authenticated endpoints must enforce the same CSRF origin guard
+    const adminCrossSiteRes = await fetch(`${baseUrl}/admin/auth/refresh`, {
+      method: "POST",
+      headers: { "Sec-Fetch-Site": "cross-site" },
+    });
+    assert.equal(adminCrossSiteRes.status, 403);
+    const adminCrossSiteBody = (await adminCrossSiteRes.json()) as { error?: { code?: string } };
+    assert.equal(adminCrossSiteBody.error?.code, "FORBIDDEN_ORIGIN");
+
+    const adminEvilOriginRes = await fetch(`${baseUrl}/admin/auth/logout`, {
+      method: "POST",
+      headers: { Origin: "https://evil.example.com" },
+    });
+    assert.equal(adminEvilOriginRes.status, 403);
+    const adminEvilOriginBody = (await adminEvilOriginRes.json()) as { error?: { code?: string } };
+    assert.equal(adminEvilOriginBody.error?.code, "FORBIDDEN_ORIGIN");
   });
 });
