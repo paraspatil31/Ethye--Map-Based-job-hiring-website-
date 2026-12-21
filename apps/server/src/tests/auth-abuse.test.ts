@@ -33,6 +33,8 @@ describe("AUTH-006: Signup Abuse Protection & Anti-Spam Guards", () => {
   before(async () => {
     process.env["JWT_SECRET"] = "test-jwt-secret-key-32chars-minimum!";
     await connectDB();
+    // Ensure unique compound index { userId, action, day } is built before atomic upsert tests run.
+    await ActivityCapModel.init();
     await new Promise<void>((resolve) => {
       server = createServer(app);
       server.listen(0, () => {
@@ -46,7 +48,9 @@ describe("AUTH-006: Signup Abuse Protection & Anti-Spam Guards", () => {
   });
 
   after(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (server?.listening) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
     await disconnectDB();
   });
 
