@@ -104,9 +104,9 @@ export function createAuthRouter(store?: IRateLimitStore) {
   const authRefreshLimiter = createIpLimiter("auth:refresh", 60, 15 * 60 * 1000, { store });
   const authReadLimiter = createIpLimiter("auth:read", 120, 15 * 60 * 1000, { store });
 
-  router.post("/auth/register", registerIpLimiter, registerEmailLimiter, register);
-  router.post("/auth/login", loginIpLimiter, loginEmailIpLimiter, login);
-  router.post("/auth/google", authActionLimiter, googleAuth);
+  router.post("/auth/register", registerIpLimiter, registerEmailLimiter, requireTrustedOriginForCookieAuth, register);
+  router.post("/auth/login", loginIpLimiter, loginEmailIpLimiter, requireTrustedOriginForCookieAuth, login);
+  router.post("/auth/google", authActionLimiter, requireTrustedOriginForCookieAuth, googleAuth);
   router.post("/auth/verify-email", authActionLimiter, verifyEmail);
   router.get("/auth/verify-email", authActionLimiter, verifyEmail);
   router.post("/auth/resend-verification", forgotEmailLimiter, resendVerification);
@@ -124,7 +124,7 @@ export function createAuthRouter(store?: IRateLimitStore) {
   router.post("/auth/2fa/verify-setup", authActionLimiter, requireAuth, verifyTwoFactorSetup);
   router.post("/auth/2fa/disable", authActionLimiter, requireAuth, disableTwoFactor);
   router.post("/auth/2fa/recovery-codes", authActionLimiter, requireAuth, regenerateRecoveryCodes);
-  router.post("/auth/2fa/verify-login", twoFactorIpLimiter, verifyTwoFactorLogin);
+  router.post("/auth/2fa/verify-login", twoFactorIpLimiter, requireTrustedOriginForCookieAuth, verifyTwoFactorLogin);
 
   return router;
 }

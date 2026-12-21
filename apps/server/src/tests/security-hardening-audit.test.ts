@@ -225,5 +225,58 @@ describe("ETHYE COMPLETE SECURITY HARDENING & PENETRATION TESTS", () => {
     assert.equal(adminEvilOriginRes.status, 403);
     const adminEvilOriginBody = (await adminEvilOriginRes.json()) as { error?: { code?: string } };
     assert.equal(adminEvilOriginBody.error?.code, "FORBIDDEN_ORIGIN");
+
+    // Untrusted Origin is rejected on login, google, register, and 2fa/verify-login
+    for (const authPath of ["/auth/login", "/auth/google", "/auth/register", "/auth/2fa/verify-login"]) {
+      const res = await fetch(`${baseUrl}${authPath}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://evil.example.com",
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(res.status, 403, `Expected 403 for untrusted Origin on ${authPath}`);
+      const body = (await res.json()) as { error?: { code?: string } };
+      assert.equal(body.error?.code, "FORBIDDEN_ORIGIN");
+    }
+
+    // Trusted Origin passes CSRF guard on /auth/login (reaches validation -> 400, not 403)
+    const trustedRes = await fetch(`${baseUrl}/auth/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:5173",
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(trustedRes.status, 400);
+
+    // In production, missing Origin/Referer is rejected WITH Cookie header and allowed WITHOUT it
+    const prevNodeEnv = process.env["NODE_ENV"];
+    process.env["NODE_ENV"] = "production";
+    try {
+      const withCookieRes = await fetch(`${baseUrl}/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: "refreshToken=some-cookie-value",
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(withCookieRes.status, 403);
+      const withCookieBody = (await withCookieRes.json()) as { error?: { code?: string } };
+      assert.equal(withCookieBody.error?.code, "FORBIDDEN_ORIGIN");
+
+      const withoutCookieRes = await fetch(`${baseUrl}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      assert.equal(withoutCookieRes.status, 400);
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env["NODE_ENV"];
+      else process.env["NODE_ENV"] = prevNodeEnv;
+    }
   });
 });
