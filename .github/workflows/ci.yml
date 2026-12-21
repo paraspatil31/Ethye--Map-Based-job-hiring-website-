@@ -112,7 +112,14 @@ jobs:
         run: pnpm run build
 
       - name: Run Playwright E2E Suite
-        run: pnpm run test:e2e
+        env:
+          APP_ENV: ci
+          MONGODB_URI: mongodb://127.0.0.1:27017/jobnearby_e2e
+        run: |
+          JWT_SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+          echo "::add-mask::${JWT_SECRET}"
+          export JWT_SECRET
+          pnpm run test:e2e
 
       - name: Upload Playwright Test Artifacts
         if: failure()
