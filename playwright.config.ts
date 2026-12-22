@@ -73,6 +73,7 @@ export default defineConfig({
       timeout: 60000,
       env: {
         PORT: String(API_PORT),
+        CLIENT_URL,
         NODE_ENV: "development",
         E2E_MODE: "true",
         ABUSE_PROTECTION_MODE: "enforce",
