@@ -46,6 +46,11 @@ export async function sendEmail({ to, subject, html, text }: SendEmailOptions): 
     }
   }
 
+  if (process.env["NODE_ENV"] === "production") {
+    console.warn(`[EMAIL WARNING] SMTP not configured; skipping email dispatch to ${to}`);
+    return false;
+  }
+
   // Development/Zero-cost fallback: Log token link to console so developers & testers can click
   console.log(`\n================== [TRANSACTIONAL EMAIL (DEV)] ==================`);
   console.log(`To: ${to}`);

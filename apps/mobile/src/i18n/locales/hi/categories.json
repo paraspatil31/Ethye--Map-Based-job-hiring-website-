@@ -1,0 +1,19 @@
+{
+  "all": "सभी श्रेणियां",
+  "retail_shop": "दुकान और रिटेल",
+  "delivery_driver": "डिलीवरी और ड्राइवर",
+  "cook_kitchen": "कुक और रसोई",
+  "waiter_hospitality": "वेटर और होटल स्टाफ",
+  "salon_beauty": "सैलून और ब्यूटी",
+  "security_facility": "सुरक्षा गार्ड व फैसिलिटी",
+  "office_admin": "ऑफिस सहायक",
+  "telecaller_bpo": "टेलीकॉलर और बीपीओ",
+  "tailor_garment": "दर्जी व गारमेंट",
+  "housekeeping_cleaning": "हाउसकीपिंग व सफाई",
+  "technician_electrician": "इलेक्ट्रीशियन व तकनीशियन",
+  "warehouse_logistics": "गोदाम और लॉजिस्टिक्स",
+  "teaching_tutor": "शिक्षक और ट्यूटर",
+  "healthcare_nursing": "हेल्थकेयर और नर्सिंग",
+  "sales_marketing": "सेल्स और मार्केटिंग",
+  "other_local": "अन्य स्थानीय कार्य"
+}

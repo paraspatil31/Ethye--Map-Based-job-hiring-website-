@@ -1,0 +1,15 @@
+# Sensitive paths requiring dedicated review (SEC-006 & Agent Safety)
+apps/server/src/lib/session.ts @paraspatil31
+apps/server/src/middlewares/auth.middleware.ts @paraspatil31
+apps/server/src/lib/storage.ts @paraspatil31
+apps/server/src/config/env.ts @paraspatil31
+docs/security-and-access.md @paraspatil31
+docs/agent-safety.md @paraspatil31
+
+# Dependency & CI supply-chain files (OPS-005)
+package.json @paraspatil31
+**/package.json @paraspatil31
+pnpm-lock.yaml @paraspatil31
+pnpm-workspace.yaml @paraspatil31
+.github/dependabot.yml @paraspatil31
+.github/workflows/ @paraspatil31

@@ -2,6 +2,7 @@ import { type Request, type Response, type NextFunction } from "express";
 import { Types } from "mongoose";
 import { NotificationModel } from "../models/notification.model.js";
 import { AppError } from "../middlewares/error.middleware.js";
+import { serializeNotification } from "../utils/serializers.js";
 
 /* ── GET /api/notifications ── */
 export async function getNotifications(
@@ -60,7 +61,7 @@ export async function getNotifications(
     ]);
 
     res.json({
-      notifications,
+      notifications: notifications.map((n) => serializeNotification(n)),
       unreadCount,
       total,
       page,
@@ -98,7 +99,6 @@ export async function markAsRead(
       return;
     }
 
-    // Ownership check (SEC-002)
     if (String(notification.userId) !== userId) {
       next(new AppError(403, "You are not authorized to modify this notification"));
       return;
@@ -109,7 +109,7 @@ export async function markAsRead(
 
     res.json({
       message: "Notification marked as read",
-      notification,
+      notification: serializeNotification(notification),
     });
   } catch (err) {
     next(err);
@@ -175,7 +175,6 @@ export async function deleteNotification(
       return;
     }
 
-    // Ownership check (SEC-002)
     if (String(notification.userId) !== userId) {
       next(new AppError(403, "You are not authorized to delete this notification"));
       return;

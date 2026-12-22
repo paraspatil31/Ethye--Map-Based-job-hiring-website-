@@ -1,0 +1,16 @@
+node_modules
+.git
+.github
+.env*
+dist
+build
+.cache
+coverage
+*.log
+.DS_Store
+apps/client
+apps/mobile
+apps/admin
+tests/e2e
+playwright-report
+test-results

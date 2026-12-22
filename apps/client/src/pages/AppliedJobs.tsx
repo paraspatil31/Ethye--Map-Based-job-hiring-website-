@@ -131,7 +131,7 @@ export default function AppliedJobs() {
           <div className="flex items-center gap-2">
             <Link href="/" className="flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-primary" />
-              <span className="font-extrabold text-sm tracking-tight">JobNearby</span>
+              <span className="font-extrabold text-sm tracking-tight">Ethye</span>
             </Link>
             <span className="text-muted-foreground/40 text-sm">/</span>
             <span className="text-sm font-semibold">Applied Jobs</span>

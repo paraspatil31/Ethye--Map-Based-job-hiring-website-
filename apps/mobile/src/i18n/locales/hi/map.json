@@ -1,0 +1,18 @@
+{
+  "searchPlaceholder": "इलाका या लैंडमार्क खोजें...",
+  "radius": "दायरा",
+  "radiusKm": "{{radius}} किमी",
+  "useMyLocation": "मेरी लोकेशन का उपयोग करें",
+  "searchThisArea": "इस इलाके में खोजें",
+  "changeLocation": "इलाका बदलें",
+  "jobsFound_one": "पास में {{count}} नौकरी मिली",
+  "jobsFound_other": "पास में {{count}} नौकरियां मिलीं",
+  "noJobsTitle": "इस इलाके में कोई नौकरी नहीं मिली",
+  "noJobsSubtitle": "दायरा बढ़ाकर देखें या अन्य श्रेणी चुनें",
+  "away": "{{distance}} दूर",
+  "expandRadius": "दायरा बढ़ाएं",
+  "sheetHandleAria": "नौकरियां देखने के लिए नीचे से खींचें",
+  "rememberedLocation": "पिछली चुनी लोकेशन",
+  "filterByJobType": "नौकरी का प्रकार",
+  "filterByPay": "न्यूनतम मासिक वेतन"
+}

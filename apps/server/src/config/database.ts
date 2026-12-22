@@ -12,11 +12,15 @@ async function startInMemory(): Promise<string> {
 
 export async function connectDB(): Promise<void> {
   const uri = process.env["MONGODB_URI"];
+  const isLive =
+    process.env["NODE_ENV"] === "production" ||
+    process.env["APP_ENV"] === "staging" ||
+    process.env["APP_ENV"] === "production";
 
   if (!uri) {
-    if (process.env["NODE_ENV"] === "production") {
+    if (isLive) {
       throw new Error(
-        "MONGODB_URI is required in production. Set it in your environment variables."
+        "FATAL: MONGODB_URI is required in staging and production. In-memory fallback is strictly blocked."
       );
     }
     logger.warn(
@@ -30,7 +34,7 @@ export async function connectDB(): Promise<void> {
   try {
     await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 });
   } catch (err) {
-    if (process.env["NODE_ENV"] === "production") {
+    if (isLive) {
       throw err;
     }
     logger.warn(
@@ -39,6 +43,18 @@ export async function connectDB(): Promise<void> {
     );
     const memUri = await startInMemory();
     await mongoose.connect(memUri);
+  }
+}
+
+export async function checkDBHealth(): Promise<boolean> {
+  try {
+    if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+      return false;
+    }
+    await mongoose.connection.db.admin().ping();
+    return true;
+  } catch {
+    return false;
   }
 }
 

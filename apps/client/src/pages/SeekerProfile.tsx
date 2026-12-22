@@ -375,7 +375,7 @@ export default function SeekerProfilePage() {
                   <MapPin className="w-4 h-4" strokeWidth={2.5} />
                 </div>
                 <span className="font-extrabold text-sm tracking-tight text-foreground">
-                  JobNearby
+                  ethye
                 </span>
               </Link>
               <span className="text-muted-foreground/40 text-xs">/</span>
@@ -1155,7 +1155,7 @@ export default function SeekerProfilePage() {
                 </span>
               </div>
               <p className="text-xs text-muted-foreground mb-3">
-                Choose the display language for JobNearby. Your preference is synced to your profile.
+                Choose the display language for ethye. Your preference is synced to your profile.
               </p>
               <div className="pt-1 max-w-sm">
                 <LanguageSwitcher variant="chips" />

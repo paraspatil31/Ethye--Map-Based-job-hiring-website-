@@ -54,10 +54,10 @@ export function LanguagePromptBanner() {
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-xs font-semibold text-slate-900 leading-snug">
-            JobNearby अपनी भाषा में इस्तेमाल करें
+            ethye अपनी भाषा में इस्तेमाल करें
           </p>
           <p className="text-[11px] text-muted-foreground mt-0.5">
-            JobNearby आपल्या आवडीच्या भाषेत वापरा
+            ethye आपल्या आवडीच्या भाषेत वापरा
           </p>
           <div className="flex items-center gap-2 mt-2.5">
             <button

@@ -1,0 +1,17 @@
+{
+  "findJobs": "Find Jobs",
+  "postJob": "Post a Job",
+  "dashboard": "Dashboard",
+  "myApplications": "My Applications",
+  "savedJobs": "Saved Jobs",
+  "jobAlerts": "Job Alerts",
+  "profile": "Profile",
+  "signIn": "Sign In",
+  "signOut": "Sign Out",
+  "switchRole": "Switch Role",
+  "seekerMode": "Job Seeker",
+  "employerMode": "Employer",
+  "language": "Language",
+  "switchLanguage": "Change language",
+  "exploreMap": "Explore Map"
+}

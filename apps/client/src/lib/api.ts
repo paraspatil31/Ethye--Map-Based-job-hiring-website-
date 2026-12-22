@@ -37,6 +37,38 @@ export interface AuthResponse {
   token: string;
   user: AuthUser;
   message?: string;
+  requiresTwoFactor?: boolean;
+  twoFactorToken?: string;
+  usedRecoveryCode?: boolean;
+}
+
+export interface SessionInfo {
+  id: string;
+  familyId: string;
+  platform: string;
+  deviceLabel: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  lastUsedAt: string;
+  createdAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export interface SecurityEventInfo {
+  id: string;
+  eventType: string;
+  success: boolean;
+  ip: string | null;
+  userAgent: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface TwoFactorStatus {
+  totpEnabled: boolean;
+  recoveryCodesRemaining: number;
+  hasPassword: boolean;
 }
 
 export class ApiRequestError extends Error {
@@ -73,21 +105,31 @@ export function getToken(): string | null {
   );
 }
 
+import { clearAppCaches } from "./pwa.js";
+import { notifyNetworkFailure, notifyNetworkSuccess } from "./networkEvents.js";
+
 export function setToken(token: string | null): void {
   inMemoryToken = token;
 }
 
 async function request<T>(path: string, init?: RequestInit, isRetry = false): Promise<T> {
   const token = getToken();
-  const res = await fetch(`${BASE}${path}`, {
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init?.headers,
-    },
-    ...init,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init?.headers,
+      },
+      ...init,
+    });
+    notifyNetworkSuccess();
+  } catch (netErr) {
+    notifyNetworkFailure();
+    throw netErr;
+  }
 
   // Handle 401 and attempt automatic token refresh
   if (
@@ -164,7 +206,7 @@ export const auth = {
       body: JSON.stringify(payload),
     }),
 
-  login: (payload: { email: string; password: string; turnstileToken?: string }) =>
+  login: (payload: { email: string; password: string; turnstileToken?: string; role?: "seeker" | "recruiter" }) =>
     request<AuthResponse>("/auth/login", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -278,6 +320,58 @@ export const auth = {
     }).finally(() => {
       clearSession();
     }),
+
+  getSessions: () =>
+    request<{ sessions: SessionInfo[] }>("/auth/sessions"),
+
+  revokeSession: (id: string) =>
+    request<{ success: boolean; message: string }>(`/auth/sessions/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  changePassword: (payload: { currentPassword?: string; newPassword: string }) =>
+    request<{ success: boolean; message: string; token: string }>("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }).then((res) => {
+      if (res.token) setToken(res.token);
+      return res;
+    }),
+
+  getActivity: (limit = 25) =>
+    request<{ events: SecurityEventInfo[] }>(`/auth/activity?limit=${limit}`),
+
+  getTwoFactorStatus: () =>
+    request<TwoFactorStatus>("/auth/2fa/status"),
+
+  setupTwoFactor: () =>
+    request<{ secret: string; otpauthUrl: string; qrCodeDataUrl: string }>("/auth/2fa/setup", {
+      method: "POST",
+    }),
+
+  verifyTwoFactorSetup: (code: string) =>
+    request<{ success: boolean; totpEnabled: boolean; recoveryCodes: string[] }>("/auth/2fa/verify-setup", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+
+  disableTwoFactor: (payload: { password?: string; code?: string }) =>
+    request<{ success: boolean; totpEnabled: boolean }>("/auth/2fa/disable", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  regenerateRecoveryCodes: (code: string) =>
+    request<{ success: boolean; recoveryCodes: string[] }>("/auth/2fa/recovery-codes", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+
+  verifyTwoFactorLogin: (payload: { twoFactorToken: string; code: string }) =>
+    request<AuthResponse>("/auth/2fa/verify-login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
 
 export function saveSession(data: AuthResponse) {
@@ -291,6 +385,7 @@ export function clearSession() {
   setToken(null);
   localStorage.removeItem("jn_token");
   localStorage.removeItem("jn_user");
+  void clearAppCaches();
 }
 
 export function getUser(): AuthUser | null {

@@ -2,6 +2,7 @@ import { Router } from "express";
 import jwt from "jsonwebtoken";
 import { addSubscriber, removeSubscriber } from "../lib/notifications.js";
 import { requireAuth, type AuthPayload } from "../middlewares/auth.middleware.js";
+import { apiReadLimiter, sensitiveWriteLimiter } from "../middleware/rate-limit.js";
 import {
   getNotifications,
   markAsRead,
@@ -12,13 +13,13 @@ import {
 const router = Router();
 
 /* ── Persistent Notification Inbox Routes (NOTIF-001) ── */
-router.get("/notifications", requireAuth, getNotifications);
-router.patch("/notifications/:id/read", requireAuth, markAsRead);
-router.post("/notifications/read-all", requireAuth, markAllAsRead);
-router.delete("/notifications/:id", requireAuth, deleteNotification);
+router.get("/notifications", apiReadLimiter, requireAuth, getNotifications);
+router.patch("/notifications/:id/read", sensitiveWriteLimiter, requireAuth, markAsRead);
+router.post("/notifications/read-all", sensitiveWriteLimiter, requireAuth, markAllAsRead);
+router.delete("/notifications/:id", sensitiveWriteLimiter, requireAuth, deleteNotification);
 
 /* ── Authenticated SSE Stream (SEC-004) ── */
-router.get("/events", (req, res) => {
+router.get("/events", apiReadLimiter, (req, res) => {
   // Support Bearer header or query token for EventSource in browser
   const authHeader = req.headers["authorization"];
   const queryToken = req.query["token"] as string | undefined;
@@ -43,7 +44,7 @@ router.get("/events", (req, res) => {
 
   let payload: AuthPayload;
   try {
-    payload = jwt.verify(token, secret) as AuthPayload;
+    payload = jwt.verify(token, secret, { algorithms: ["HS256"] }) as AuthPayload;
   } catch {
     res.status(401).json({ error: "Invalid or expired token" });
     return;

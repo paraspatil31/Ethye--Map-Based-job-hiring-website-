@@ -1,5 +1,5 @@
-import mongoose, { type Document, type Model } from "mongoose";
-import { normalizeRole, type CanonicalRole } from "../utils/role.js";
+import mongoose, { type Document, type Model, type Types } from "mongoose";
+import { normalizeRole, type CanonicalRole, type StoredRole, STORED_ROLES } from "../utils/role.js";
 
 export interface ISeekerProfile {
   headline?: string;
@@ -19,11 +19,20 @@ export interface IEmployerProfile {
   description?: string;
 }
 
+export interface IUserModeration {
+  reasonCode: string;
+  note?: string;
+  by?: Types.ObjectId;
+  at?: Date;
+  until?: Date;
+}
+
 export interface IUser extends Document {
-  roles: CanonicalRole[];
-  activeRole: CanonicalRole;
-  role: CanonicalRole; // Virtual getter/setter for backward compatibility
-  status: "active" | "banned";
+  roles: StoredRole[];
+  activeRole: StoredRole;
+  role: StoredRole; // Virtual getter/setter for backward compatibility
+  status: "active" | "suspended" | "banned";
+  moderation?: IUserModeration;
   tokenVersion: number;
   alertCount?: number;
   fullName: string;
@@ -36,6 +45,10 @@ export interface IUser extends Document {
   verificationTokenExpiresAt?: Date;
   resetPasswordToken?: string;
   resetPasswordExpiresAt?: Date;
+  totpSecret?: string;
+  totpEnabled?: boolean;
+  totpRecoveryCodes?: string[];
+  totpLastUsedStep?: number;
   googleId?: string;
   authProvider: "local" | "google";
   location: string;
@@ -55,7 +68,7 @@ const userSchema = new mongoose.Schema<IUser>(
   {
     roles: {
       type: [String],
-      enum: ["seeker", "recruiter"],
+      enum: STORED_ROLES,
       default: ["seeker"],
       validate: {
         validator: (v: string[]) =>
@@ -65,14 +78,21 @@ const userSchema = new mongoose.Schema<IUser>(
     },
     activeRole: {
       type: String,
-      enum: ["seeker", "recruiter"],
+      enum: STORED_ROLES,
       default: "seeker",
     },
     status: {
       type: String,
-      enum: ["active", "banned"],
+      enum: ["active", "suspended", "banned"],
       default: "active",
       index: true,
+    },
+    moderation: {
+      reasonCode: { type: String },
+      note: { type: String },
+      by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+      at: { type: Date },
+      until: { type: Date },
     },
     tokenVersion: {
       type: Number,
@@ -105,6 +125,10 @@ const userSchema = new mongoose.Schema<IUser>(
     verificationTokenExpiresAt: { type: Date, select: false },
     resetPasswordToken: { type: String, select: false },
     resetPasswordExpiresAt: { type: Date, select: false },
+    totpSecret: { type: String, select: false },
+    totpEnabled: { type: Boolean, default: false },
+    totpRecoveryCodes: { type: [String], select: false, default: [] },
+    totpLastUsedStep: { type: Number, select: false },
     googleId: { type: String },
     authProvider: { type: String, enum: ["local", "google"], default: "local" },
     location: { type: String, required: true, trim: true },
@@ -170,7 +194,7 @@ userSchema
 userSchema.pre("validate", function (this: IUser, next) {
   if (this.roles && this.roles.length > 0) {
     if (!this.activeRole || !this.roles.includes(this.activeRole)) {
-      this.activeRole = this.roles[0] as CanonicalRole;
+      this.activeRole = this.roles[0] as StoredRole;
     }
   } else {
     this.roles = ["seeker"];

@@ -178,12 +178,19 @@ export function ClusteredJobMarkers({
           html: `<div data-testid="cluster-marker" class="${tier.className} cluster-pulse-active" style="width:${size}px;height:${size}px;" title="${count} jobs in this area">${count}</div>`,
         });
 
+        const clusterLabel = `${count} jobs in this area`;
+
         return (
           <Marker
             key={cluster.id}
             position={cluster.center}
             icon={clusterIcon}
+            title={clusterLabel}
+            alt={clusterLabel}
             eventHandlers={{
+              add: (e) => {
+                e.target.getElement()?.setAttribute("aria-label", clusterLabel);
+              },
               click: () => handleClusterClick(cluster),
             }}
           >
@@ -224,13 +231,22 @@ export function ClusteredJobMarkers({
       })}
 
       {/* Single Individual Markers */}
-      {singleMarkers.map((job) => (
-        <Marker
-          key={job.id}
-          position={[job.lat, job.lng]}
-          icon={makeJobIcon(job.color, selectedId === job.id)}
-          eventHandlers={{ click: () => onSelectJob(job) }}
-        >
+      {singleMarkers.map((job) => {
+        const jobLabel = job.company ? `${job.title} at ${job.company}` : job.title;
+        return (
+          <Marker
+            key={job.id}
+            position={[job.lat, job.lng]}
+            icon={makeJobIcon(job.color, selectedId === job.id)}
+            title={jobLabel}
+            alt={jobLabel}
+            eventHandlers={{
+              add: (e) => {
+                e.target.getElement()?.setAttribute("aria-label", jobLabel);
+              },
+              click: () => onSelectJob(job),
+            }}
+          >
           <Popup>
             <div style={{ minWidth: 170, fontFamily: "sans-serif" }}>
               <div
@@ -299,7 +315,8 @@ export function ClusteredJobMarkers({
             </div>
           </Popup>
         </Marker>
-      ))}
+        );
+      })}
     </>
   );
 }

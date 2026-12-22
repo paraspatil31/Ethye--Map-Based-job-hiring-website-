@@ -36,6 +36,7 @@ import {
   HardHat,
   Package,
   Layers,
+  WifiOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,6 +44,7 @@ import { Label } from "@/components/ui/label";
 import { jobsApi, type CreateJobInput, type JobPay } from "@/api/jobs";
 import { geoApi, type GeoSearchResult } from "@/api/geo";
 import { getUser } from "@/lib/api";
+import { useOnlineStatus } from "@/hooks/useOnlineStatus.js";
 
 /* ─── Category Taxonomy & Templates ──────────────────────────── */
 export interface CategoryMeta {
@@ -491,6 +493,7 @@ export function PostJobStepper({ onSuccess, onCancel, initialJob }: PostJobStepp
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [isDraftSaved, setIsDraftSaved] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { online } = useOnlineStatus();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
   const [createdJobResult, setCreatedJobResult] = useState<any>(null);
@@ -674,6 +677,10 @@ export function PostJobStepper({ onSuccess, onCancel, initialJob }: PostJobStepp
 
   // Final Publish Handler
   const handlePublish = async () => {
+    if (!online) {
+      setSubmitError("Connection required to submit. Your job draft has been safely auto-saved.");
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError(null);
 
@@ -1892,11 +1899,21 @@ export function PostJobStepper({ onSuccess, onCancel, initialJob }: PostJobStepp
             <Button
               type="button"
               onClick={handlePublish}
-              disabled={isSubmitting}
-              className="h-11 px-6 rounded-xl text-sm font-black bg-primary text-primary-foreground hover:bg-primary/90 gap-2 shadow-lg shadow-primary/25"
+              disabled={isSubmitting || !online}
+              data-testid="publish-job-btn"
+              className="h-11 px-6 rounded-xl text-sm font-black bg-primary text-primary-foreground hover:bg-primary/90 gap-2 shadow-lg shadow-primary/25 disabled:opacity-70"
             >
-              <Building2 className="w-4 h-4" />
-              {isSubmitting ? "Publishing to Map..." : "Publish Job (Live in 5s)"}
+              {!online ? (
+                <>
+                  <WifiOff className="w-4 h-4" />
+                  Connection required to submit
+                </>
+              ) : (
+                <>
+                  <Building2 className="w-4 h-4" />
+                  {isSubmitting ? "Publishing to Map..." : "Publish Job (Live in 5s)"}
+                </>
+              )}
             </Button>
           )}
         </div>

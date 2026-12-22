@@ -21,6 +21,34 @@ export interface NeighbourhoodHub {
 }
 
 const STORAGE_KEY = "jobnearby_last_location";
+const MAX_PERSISTED_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+// Keep full-precision coordinates strictly in memory for the current session.
+let inMemoryLocation: StoredLocation | null = null;
+
+function roundCoarse(coord: number): number {
+  return Math.round(coord * 100) / 100; // ~1.1 km precision for persisted area
+}
+
+/**
+ * Format coordinates for shareable /explore URLs.
+ * Rounds live GPS positions to 2 decimals (~1.1 km) while preserving 4 decimals
+ * (~11 m) for explicitly chosen neighborhoods, city hubs, or panned map centers.
+ */
+export function formatShareUrlCoords(
+  center: { lat: number; lng: number },
+  userPos: { lat: number; lng: number } | null
+): { lat: string; lng: string } {
+  const isLiveGps =
+    userPos !== null &&
+    Math.abs(center.lat - userPos.lat) < 0.0001 &&
+    Math.abs(center.lng - userPos.lng) < 0.0001;
+  const precision = isLiveGps ? 2 : 4;
+  return {
+    lat: center.lat.toFixed(precision),
+    lng: center.lng.toFixed(precision),
+  };
+}
 
 export const DEFAULT_FALLBACK_LOCATION: StoredLocation = {
   lat: 18.5204,
@@ -140,10 +168,14 @@ export const POPULAR_NEIGHBOURHOODS: NeighbourhoodHub[] = [
 ];
 
 /**
- * Retrieve the remembered location from localStorage.
- * Returns null if not stored or corrupt.
+ * Retrieve the remembered location (in-memory exact session value first,
+ * otherwise coarse ~1.1 km persisted area from localStorage if not expired).
+ * Returns null if not stored, expired, or corrupt.
  */
 export function getLastLocation(): StoredLocation | null {
+  if (inMemoryLocation) {
+    return inMemoryLocation;
+  }
   if (typeof window === "undefined" || !window.localStorage) {
     return null;
   }
@@ -157,12 +189,19 @@ export function getLastLocation(): StoredLocation | null {
       typeof parsed?.lng === "number" &&
       !isNaN(parsed.lng)
     ) {
+      const ts = typeof parsed.timestamp === "number" ? parsed.timestamp : 0;
+      if (ts > 0 && Date.now() - ts > MAX_PERSISTED_AGE_MS) {
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch {}
+        return null;
+      }
       return {
-        lat: parsed.lat,
-        lng: parsed.lng,
+        lat: roundCoarse(parsed.lat),
+        lng: roundCoarse(parsed.lng),
         label: parsed.label || "Saved Location",
         source: parsed.source || "search",
-        timestamp: parsed.timestamp || Date.now(),
+        timestamp: ts || Date.now(),
       };
     }
   } catch {
@@ -175,28 +214,38 @@ export function getLastLocation(): StoredLocation | null {
 }
 
 /**
- * Save current location to localStorage so future visits remember the user's area.
+ * Save exact location only in memory for the current session, and persist only
+ * a coarse (~1.1 km) rounded area + label to localStorage with a 7-day TTL.
  */
 export function saveLastLocation(
   loc: Omit<StoredLocation, "timestamp"> & { timestamp?: number }
 ): void {
+  const timestamp = loc.timestamp ?? Date.now();
+  inMemoryLocation = {
+    lat: loc.lat,
+    lng: loc.lng,
+    label: loc.label || "Last Searched Area",
+    source: loc.source,
+    timestamp,
+  };
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
-    const data: StoredLocation = {
-      lat: loc.lat,
-      lng: loc.lng,
+    const coarseData: StoredLocation = {
+      lat: roundCoarse(loc.lat),
+      lng: roundCoarse(loc.lng),
       label: loc.label || "Last Searched Area",
       source: loc.source,
-      timestamp: loc.timestamp || Date.now(),
+      timestamp,
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(coarseData));
   } catch {}
 }
 
 /**
- * Clear the remembered location.
+ * Clear the remembered location from both memory and localStorage.
  */
 export function clearLastLocation(): void {
+  inMemoryLocation = null;
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
     localStorage.removeItem(STORAGE_KEY);

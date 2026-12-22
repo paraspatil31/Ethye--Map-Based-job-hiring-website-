@@ -1,0 +1,19 @@
+{
+  "all": "All Categories",
+  "retail_shop": "Retail & Shop",
+  "delivery_driver": "Delivery & Driver",
+  "cook_kitchen": "Cook & Kitchen",
+  "waiter_hospitality": "Waiter & Hospitality",
+  "salon_beauty": "Salon & Beauty",
+  "security_facility": "Security & Facility",
+  "office_admin": "Office & Admin",
+  "telecaller_bpo": "Telecaller & BPO",
+  "tailor_garment": "Tailor & Garment",
+  "housekeeping_cleaning": "Housekeeping & Cleaning",
+  "technician_electrician": "Technician & Electrician",
+  "warehouse_logistics": "Warehouse & Logistics",
+  "teaching_tutor": "Teaching & Tutor",
+  "healthcare_nursing": "Healthcare & Nursing",
+  "sales_marketing": "Sales & Marketing",
+  "other_local": "Other Local Jobs"
+}

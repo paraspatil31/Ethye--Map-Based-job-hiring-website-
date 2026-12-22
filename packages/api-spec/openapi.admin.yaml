@@ -1,0 +1,1662 @@
+openapi: 3.1.0
+info:
+  title: AdminApi
+  version: 1.0.0
+  description: JobNearby Platform Admin Backoffice & Moderation API (ADMIN-001 & OPS-003)
+servers:
+  - url: /api
+    description: Base API endpoint
+
+tags:
+  - name: AdminAuth
+    description: Administrator two-factor authentication, TOTP verification, session management, and step-up re-authentication
+  - name: AdminMetrics
+    description: High-level platform health and moderation aggregate counts (strictly privacy-safe, zero per-user data)
+  - name: AdminReports
+    description: User-submitted report queue, claim workflows, and resolution recording
+  - name: AdminJobs
+    description: Job moderation, inspection, auto-flagged scam review, suspension, and removal
+  - name: AdminOffers
+    description: Business offer moderation, review queue, takedown, and restoration (BIZ-010)
+  - name: AdminBusinesses
+    description: Business profile moderation, suspension, and restoration (BIZ-010)
+  - name: AdminUsers
+    description: User account lookup, safety status inspection, suspension, ban procedures, and reinstatement
+  - name: AdminAuditLog
+    description: Immutable, append-only administrative audit log
+
+paths:
+  # ==========================================
+  # Admin Authentication Endpoints
+  # ==========================================
+  /admin/auth/login:
+    post:
+      operationId: adminLogin
+      tags: [AdminAuth]
+      summary: Step 1 admin login with password
+      description: Verifies admin email and password. Returns a short-lived temporary JWT for 2FA TOTP verification.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminLoginRequest"
+      responses:
+        "200":
+          description: Password valid; TOTP code required to complete login
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "429":
+          $ref: "#/components/responses/TooManyRequestsError"
+
+  /admin/auth/verify-totp:
+    post:
+      operationId: adminVerifyTotp
+      tags: [AdminAuth]
+      summary: Step 2 admin login with TOTP code
+      description: Verifies 6-digit TOTP code against the admin user account, sets the HTTP-only admin refresh cookie, and returns access and initial reauth tokens.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminVerifyTotpRequest"
+      responses:
+        "200":
+          description: 2FA verified successfully; admin session established
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminVerifyTotpResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/auth/refresh:
+    post:
+      operationId: adminRefresh
+      tags: [AdminAuth]
+      summary: Rotate admin refresh token
+      description: Rotates admin refresh token from cookie or request body and issues a fresh 15-minute access token.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminRefreshRequest"
+      responses:
+        "200":
+          description: Session refreshed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminRefreshResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/auth/logout:
+    post:
+      operationId: adminLogout
+      tags: [AdminAuth]
+      summary: Admin logout
+      description: Revokes active admin refresh token session and clears the admin cookie.
+      responses:
+        "200":
+          description: Successfully logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLogoutResponse"
+
+  /admin/auth/me:
+    get:
+      operationId: adminGetMe
+      tags: [AdminAuth]
+      summary: Get current administrator profile
+      description: "Get current administrator profile."
+      security:
+        - AdminBearerAuth: []
+      responses:
+        "200":
+          description: Current admin details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/auth/reauth:
+    post:
+      operationId: adminReauth
+      tags: [AdminAuth]
+      summary: Step-up re-authentication for destructive actions
+      description: Verifies admin password and 6-digit TOTP code to produce a fresh 15-minute re-authentication token for destructive moderation actions.
+      security:
+        - AdminBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminReauthRequest"
+      responses:
+        "200":
+          description: Re-authentication verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminReauthResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  # ==========================================
+  # Admin Dashboard Metrics
+  # ==========================================
+  /admin/metrics:
+    get:
+      operationId: getAdminMetrics
+      tags: [AdminMetrics]
+      summary: High-level dashboard aggregate metrics
+      description: Returns cached aggregate counts of users by role, active/flagged jobs, and open/resolved reports. Strictly zero per-user data.
+      security:
+        - AdminBearerAuth: []
+      responses:
+        "200":
+          description: Aggregate moderation and platform metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminMetricsResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  # ==========================================
+  # Admin Reports Queue
+  # ==========================================
+  /admin/reports:
+    get:
+      operationId: listAdminReports
+      tags: [AdminReports]
+      summary: Paginated list of user-submitted reports
+      description: "Paginated list of user-submitted reports."
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, reviewed, dismissed, actioned]
+        - name: reason
+          in: query
+          schema:
+            type: string
+        - name: jobId
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: List of reports with pagination
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminReportListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/reports/{id}:
+    get:
+      operationId: getAdminReport
+      tags: [AdminReports]
+      summary: Get detailed report information
+      description: "Get detailed report information."
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Detailed report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminReportDetailResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+    patch:
+      operationId: resolveAdminReport
+      tags: [AdminReports]
+      summary: Resolve or dismiss a report
+      description: Updates report status and records audit log and resolution notes.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminResolveReportRequest"
+      responses:
+        "200":
+          description: Report resolved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminReportDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /admin/reports/{id}/claim:
+    post:
+      operationId: claimAdminReport
+      tags: [AdminReports]
+      summary: Claim report for review
+      description: Atomically marks report as claimed by the authenticated administrator to avoid split-brain review.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Report claimed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminReportDetailResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  # ==========================================
+  # Admin Jobs Moderation
+  # ==========================================
+  /admin/jobs:
+    get:
+      operationId: listAdminJobs
+      tags: [AdminJobs]
+      summary: List jobs with moderation status
+      description: "List jobs with moderation status."
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [draft, active, paused, closed, expired]
+        - name: moderationStatus
+          in: query
+          schema:
+            type: string
+            enum: [clean, flagged, under_review, actioned]
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: List of jobs with moderation details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminJobListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/jobs/{id}:
+    patch:
+      operationId: moderateAdminJob
+      tags: [AdminJobs]
+      summary: Moderate a job listing
+      description: Change job moderation state (verify, flag, suspend, remove, restore). Destructive actions require recent re-authentication.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminModerateJobRequest"
+      responses:
+        "200":
+          description: Job status updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminJobDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  # ==========================================
+  # Admin Users Moderation
+  # ==========================================
+  /admin/users:
+    get:
+      operationId: listAdminUsers
+      tags: [AdminUsers]
+      summary: Search users by exact email or ID
+      description: Minimal lookup of users by exact email or ObjectId. Every search is recorded in the audit log.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Matching users
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/users/{id}:
+    get:
+      operationId: getAdminUser
+      tags: [AdminUsers]
+      summary: Inspect user account details
+      description: Retrieves user status, roles, job count, and report count. Audited read.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: User inspection data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /admin/users/{id}/suspend:
+    post:
+      operationId: suspendAdminUser
+      tags: [AdminUsers]
+      summary: Temporarily suspend a user
+      description: Sets user status to suspended, revokes web and mobile sessions, closes SSE streams, pauses active jobs, and writes to audit log.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminSuspendUserRequest"
+      responses:
+        "200":
+          description: User suspended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserActionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /admin/users/{id}/ban:
+    post:
+      operationId: banAdminUser
+      tags: [AdminUsers]
+      summary: Permanently ban a user (idempotent 8-step ban)
+      description: "Full ban procedure: marks banned, revokes all sessions, deletes device tokens, closes streams, pauses jobs, adds peppered hash to blocked identity list, and writes audit log."
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminBanUserRequest"
+      responses:
+        "200":
+          description: User banned and identity blocked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBanUserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /admin/users/{id}/unban:
+    post:
+      operationId: unbanAdminUser
+      tags: [AdminUsers]
+      summary: Unban or unsuspend a user
+      description: Reinstates user account to active status, clears moderation record, removes from blocked identity list, and writes audit log.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminUnbanUserRequest"
+      responses:
+        "200":
+          description: User reinstated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserActionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  # ==========================================
+  # Business & Offer Moderation (BIZ-010)
+  # ==========================================
+  /admin/offers:
+    get:
+      operationId: listAdminOffers
+      tags: [AdminOffers]
+      summary: List offers for moderation
+      description: Returns business offers filtered by moderationStatus or status.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: moderationStatus
+          in: query
+          schema:
+            type: string
+            enum: [clean, flagged, under_review, actioned]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 30
+      responses:
+        "200":
+          description: Offer moderation queue
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [offers, total]
+                properties:
+                  offers:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AdminOfferSummary"
+                  total:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/offers/{id}:
+    patch:
+      operationId: moderateAdminOffer
+      tags: [AdminOffers]
+      summary: Moderate a business offer
+      description: Claim, clear, remove, or restore a business offer with reason code and audit trail.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminModerateOfferRequest"
+      responses:
+        "200":
+          description: Offer moderation updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [offer]
+                properties:
+                  offer:
+                    $ref: "#/components/schemas/AdminOfferSummary"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /admin/businesses:
+    get:
+      operationId: listAdminBusinesses
+      tags: [AdminBusinesses]
+      summary: List businesses for moderation
+      description: Returns business profiles filtered by moderationStatus.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: moderationStatus
+          in: query
+          schema:
+            type: string
+            enum: [clean, flagged, under_review, actioned]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 30
+      responses:
+        "200":
+          description: Business moderation list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [businesses, total]
+                properties:
+                  businesses:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AdminBusinessSummary"
+                  total:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/businesses/{id}:
+    patch:
+      operationId: moderateAdminBusiness
+      tags: [AdminBusinesses]
+      summary: Moderate a business profile
+      description: Suspend or restore a business profile with reason code and audit trail.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminModerateBusinessRequest"
+      responses:
+        "200":
+          description: Business moderation updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [business]
+                properties:
+                  business:
+                    $ref: "#/components/schemas/AdminBusinessSummary"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  # ==========================================
+  # Admin Campaigns (Manual UPI Pilot - BIZ-011)
+  # ==========================================
+  /admin/campaigns:
+    get:
+      operationId: listAdminCampaigns
+      tags: [AdminBusinesses]
+      summary: List business campaign pack requests
+      description: Lists campaign pack requests and active featured campaigns for manual UPI tracking.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending_payment, active, expired, cancelled]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 30
+      responses:
+        "200":
+          description: Campaign list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaigns]
+                properties:
+                  campaigns:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AdminCampaign"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/campaigns/{id}/record-payment:
+    post:
+      operationId: recordAdminCampaignPayment
+      tags: [AdminBusinesses]
+      summary: Record manual UPI payment and activate campaign
+      description: Records a manual UPI reference and activates the 7-day featured pack with an immutable audit entry.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminRecordCampaignPaymentRequest"
+      responses:
+        "200":
+          description: Payment recorded and campaign activated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaign]
+                properties:
+                  campaign:
+                    $ref: "#/components/schemas/AdminCampaign"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  # ==========================================
+  # Admin Audit Log
+  # ==========================================
+  /admin/audit-log:
+    get:
+      operationId: listAdminAuditLogs
+      tags: [AdminAuditLog]
+      summary: Read immutable audit log
+      description: Paginated query of the append-only admin audit log with filters by actor, action, or target.
+      security:
+        - AdminBearerAuth: []
+      parameters:
+        - name: actorId
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: targetType
+          in: query
+          schema:
+            type: string
+        - name: targetId
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Audit log entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAuditLogListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+# ==========================================
+# Components
+# ==========================================
+components:
+  securitySchemes:
+    AdminBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Administrator JWT access token with admin role
+
+  responses:
+    BadRequestError:
+      description: Invalid request parameters or missing fields
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnauthorizedError:
+      description: Missing or expired administrative credentials
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ForbiddenError:
+      description: Insufficient privileges, account suspended, or step-up re-authentication required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFoundError:
+      description: Target resource was not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ConflictError:
+      description: State conflict, e.g. report already claimed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequestsError:
+      description: Administrative rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    # Error Model matching AUTH-006 & error.middleware.ts
+    ErrorResponse:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          example: error
+        message:
+          type: string
+          example: Invalid credentials
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: INVALID_CREDENTIALS
+            message:
+              type: string
+              example: Invalid credentials
+            retryAfterSeconds:
+              type: integer
+            missingFields:
+              type: array
+              items:
+                type: string
+
+    Pagination:
+      type: object
+      required: [page, limit, total, totalPages]
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 45
+        totalPages:
+          type: integer
+          example: 3
+
+    # Authentication DTOs
+    AdminLoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: admin@jobnearby.in
+        password:
+          type: string
+          example: SuperSecretAdminPass123!
+
+    AdminLoginResponse:
+      type: object
+      required: [tempToken, message]
+      properties:
+        requiresTotp:
+          type: boolean
+          example: true
+        requiresTotpSetup:
+          type: boolean
+          example: false
+        tempToken:
+          type: string
+          description: Temporary 10-minute JWT for TOTP verification
+        totpSecret:
+          type: string
+          description: Provided only when requiresTotpSetup is true
+        qrUrl:
+          type: string
+          description: OTPAuth URL for QR code generation
+        message:
+          type: string
+
+    AdminVerifyTotpRequest:
+      type: object
+      required: [tempToken, code]
+      properties:
+        tempToken:
+          type: string
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+          example: "123456"
+
+    AdminVerifyTotpResponse:
+      type: object
+      required: [accessToken, user]
+      properties:
+        accessToken:
+          type: string
+        reauthToken:
+          type: string
+          description: Elevated reauth token valid for 15 minutes
+        user:
+          $ref: "#/components/schemas/AdminUser"
+
+    AdminRefreshRequest:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+
+    AdminRefreshResponse:
+      type: object
+      required: [accessToken, user]
+      properties:
+        accessToken:
+          type: string
+        user:
+          $ref: "#/components/schemas/AdminUser"
+
+    AdminLogoutResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Logged out successfully
+
+    AdminReauthRequest:
+      type: object
+      required: [password, code]
+      properties:
+        password:
+          type: string
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+          example: "123456"
+
+    AdminReauthResponse:
+      type: object
+      required: [success, reauthToken, message]
+      properties:
+        success:
+          type: boolean
+          example: true
+        reauthToken:
+          type: string
+        message:
+          type: string
+
+    # Domain Models matching serializers.ts
+    AdminUser:
+      type: object
+      required: [id, fullName, email, roles, activeRole, status]
+      properties:
+        id:
+          type: string
+          example: 660f1b2c4f1a2b3c4d5e6f7a
+        _id:
+          type: string
+        fullName:
+          type: string
+          example: Admin User
+        email:
+          type: string
+          format: email
+          example: admin@jobnearby.in
+        emailVerified:
+          type: boolean
+          example: true
+        phone:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+          example: [admin]
+        activeRole:
+          type: string
+          example: admin
+        status:
+          type: string
+          enum: [active, suspended, banned]
+          example: active
+        moderation:
+          type: object
+          properties:
+            reasonCode:
+              type: string
+            note:
+              type: string
+            by:
+              type: string
+            at:
+              type: string
+              format: date-time
+            until:
+              type: string
+              format: date-time
+        companyName:
+          type: string
+        jobTitle:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AdminUserResponse:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: "#/components/schemas/AdminUser"
+
+    AdminUserListResponse:
+      type: object
+      required: [users]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUser"
+
+    AdminUserDetailResponse:
+      type: object
+      required: [user, jobCount, reportCount]
+      properties:
+        user:
+          $ref: "#/components/schemas/AdminUser"
+        jobCount:
+          type: integer
+          example: 3
+        reportCount:
+          type: integer
+          example: 0
+
+    AdminUserActionResponse:
+      type: object
+      required: [success, user]
+      properties:
+        success:
+          type: boolean
+          example: true
+        user:
+          $ref: "#/components/schemas/AdminUser"
+
+    AdminSuspendUserRequest:
+      type: object
+      required: [reasonCode]
+      properties:
+        reasonCode:
+          type: string
+          example: SPAM_BEHAVIOR
+        note:
+          type: string
+          example: Repeated spam listings
+        until:
+          type: string
+          format: date-time
+
+    AdminBanUserRequest:
+      type: object
+      required: [reasonCode]
+      properties:
+        reasonCode:
+          type: string
+          example: CONFIRMED_SCAM
+        note:
+          type: string
+          example: Charging registration fees to job applicants
+
+    AdminBanUserResponse:
+      type: object
+      required: [success, steps, user]
+      properties:
+        success:
+          type: boolean
+          example: true
+        steps:
+          type: object
+          properties:
+            statusBanned:
+              type: boolean
+            sessionsRevoked:
+              type: boolean
+            devicesDeleted:
+              type: boolean
+            streamsClosed:
+              type: boolean
+            jobsPaused:
+              type: boolean
+            identityBlocked:
+              type: boolean
+            auditLogged:
+              type: boolean
+        user:
+          $ref: "#/components/schemas/AdminUser"
+
+    AdminUnbanUserRequest:
+      type: object
+      required: [reasonCode]
+      properties:
+        reasonCode:
+          type: string
+          example: APPEAL_ACCEPTED
+        note:
+          type: string
+
+    # Metrics DTOs
+    AdminMetricsResponse:
+      type: object
+      required: [users, jobs, reports, fromCache, cachedAt]
+      properties:
+        users:
+          type: object
+          required: [seekers, recruiters, admins]
+          properties:
+            seekers:
+              type: integer
+              example: 120
+            recruiters:
+              type: integer
+              example: 35
+            admins:
+              type: integer
+              example: 2
+            dualRoleNote:
+              type: string
+        jobs:
+          type: object
+          required: [active, flagged, underReview, actioned, autoFlaggedDetections]
+          properties:
+            active:
+              type: integer
+              example: 45
+            flagged:
+              type: integer
+              example: 3
+            underReview:
+              type: integer
+              example: 1
+            actioned:
+              type: integer
+              example: 5
+            autoFlaggedDetections:
+              type: integer
+              example: 4
+        reports:
+          type: object
+          required: [open, resolved]
+          properties:
+            open:
+              type: integer
+              example: 2
+            resolved:
+              type: integer
+              example: 14
+        fromCache:
+          type: boolean
+          example: false
+        cachedAt:
+          type: string
+          format: date-time
+
+    # Report DTOs
+    AdminReport:
+      type: object
+      required: [id, targetType, targetId, reason, details, status]
+      properties:
+        id:
+          type: string
+        _id:
+          type: string
+        targetType:
+          type: string
+          example: job
+        targetId:
+          type: string
+        jobId:
+          type: string
+        reason:
+          type: string
+          example: fraudulent_fee
+        details:
+          type: string
+          example: Asked for payment in WhatsApp chat
+        status:
+          type: string
+          enum: [open, reviewed, dismissed, actioned]
+          example: open
+        reporterId:
+          type: string
+        claimedBy:
+          type: string
+        claimedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          example: 0
+        resolution:
+          type: object
+          properties:
+            action:
+              type: string
+            reasonCode:
+              type: string
+            note:
+              type: string
+            by:
+              type: string
+            at:
+              type: string
+              format: date-time
+            auditLogId:
+              type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AdminReportListResponse:
+      type: object
+      required: [reports, pagination]
+      properties:
+        reports:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminReport"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    AdminReportDetailResponse:
+      type: object
+      required: [report]
+      properties:
+        report:
+          $ref: "#/components/schemas/AdminReport"
+
+    AdminResolveReportRequest:
+      type: object
+      required: [status, resolution]
+      properties:
+        status:
+          type: string
+          enum: [reviewed, dismissed, actioned]
+        resolution:
+          type: object
+          required: [action, reasonCode]
+          properties:
+            action:
+              type: string
+              example: job_removed
+            reasonCode:
+              type: string
+              example: CONFIRMED_SCAM
+            note:
+              type: string
+
+    # Job Moderation DTOs
+    AdminJob:
+      type: object
+      required: [id, title, description, companyName, category, jobType, status, moderationStatus]
+      properties:
+        id:
+          type: string
+        _id:
+          type: string
+        title:
+          type: string
+          example: Warehouse Associate
+        description:
+          type: string
+        employerId:
+          type: string
+        companyName:
+          type: string
+        businessName:
+          type: string
+        category:
+          type: string
+        jobType:
+          type: string
+        salary:
+          type: object
+          properties:
+            min:
+              type: number
+            max:
+              type: number
+            period:
+              type: string
+            currency:
+              type: string
+        status:
+          type: string
+          enum: [draft, active, paused, closed, expired]
+        moderationStatus:
+          type: string
+          enum: [clean, flagged, under_review, actioned]
+        moderation:
+          type: object
+          properties:
+            reasonCode:
+              type: string
+            note:
+              type: string
+            by:
+              type: string
+            at:
+              type: string
+              format: date-time
+            previousStatus:
+              type: string
+        scamScore:
+          type: number
+          example: 0
+        scamFlags:
+          type: array
+          items:
+            type: string
+        autoFlaggedReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AdminJobListResponse:
+      type: object
+      required: [jobs, pagination]
+      properties:
+        jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminJob"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    AdminJobDetailResponse:
+      type: object
+      required: [job]
+      properties:
+        job:
+          $ref: "#/components/schemas/AdminJob"
+
+    AdminModerateJobRequest:
+      type: object
+      required: [action, reasonCode]
+      properties:
+        action:
+          type: string
+          enum: [verify, flag, suspend, remove, restore]
+          example: verify
+        reasonCode:
+          type: string
+          example: MANUAL_REVIEW_PASSED
+        note:
+          type: string
+          example: Verified employer business license
+
+    AdminOfferSummary:
+      type: object
+      required: [_id, businessId, title, status, moderationStatus, startsAt, endsAt]
+      properties:
+        _id:
+          type: string
+        businessId:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [active, paused, removed]
+        moderationStatus:
+          type: string
+          enum: [clean, flagged, under_review, actioned]
+        moderationReason:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+
+    AdminModerateOfferRequest:
+      type: object
+      required: [action, reasonCode]
+      properties:
+        action:
+          type: string
+          enum: [claim, clear, remove, restore]
+        reasonCode:
+          type: string
+        note:
+          type: string
+
+    AdminBusinessSummary:
+      type: object
+      required: [_id, name, address, moderationStatus]
+      properties:
+        _id:
+          type: string
+        name:
+          type: string
+        businessType:
+          type: string
+        address:
+          type: string
+        moderationStatus:
+          type: string
+          enum: [clean, flagged, under_review, actioned]
+        moderationReason:
+          type: string
+
+    AdminModerateBusinessRequest:
+      type: object
+      required: [action, reasonCode]
+      properties:
+        action:
+          type: string
+          enum: [suspend, restore]
+        reasonCode:
+          type: string
+        note:
+          type: string
+
+    # Audit Log DTOs
+    AdminAuditLog:
+      type: object
+      required: [id, actorEmail, action, targetType, targetId, reasonCode, createdAt]
+      properties:
+        id:
+          type: string
+        _id:
+          type: string
+        actorId:
+          type: string
+        actorEmail:
+          type: string
+          example: admin@jobnearby.in
+        action:
+          type: string
+          example: moderate_job
+        targetType:
+          type: string
+          example: job
+        targetId:
+          type: string
+        before:
+          type: object
+        after:
+          type: object
+        reasonCode:
+          type: string
+          example: MANUAL_REVIEW_PASSED
+        note:
+          type: string
+        ip:
+          type: string
+        userAgent:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    AdminAuditLogListResponse:
+      type: object
+      required: [logs, pagination]
+      properties:
+        logs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminAuditLog"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    AdminCampaign:
+      type: object
+      required: [_id, businessId, packId, priceInr, durationDays, status, createdAt]
+      properties:
+        _id:
+          type: string
+        businessId:
+          type: string
+        businessName:
+          type: string
+        packId:
+          type: string
+          enum: [featured_7d]
+        priceInr:
+          type: number
+        durationDays:
+          type: number
+        status:
+          type: string
+          enum: [pending_payment, active, expired, cancelled]
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        manualUpiRef:
+          type: string
+        notes:
+          type: string
+        recordedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    AdminRecordCampaignPaymentRequest:
+      type: object
+      required: [upiRef]
+      properties:
+        upiRef:
+          type: string
+          minLength: 4
+          maxLength: 80
+        notes:
+          type: string
+          maxLength: 300

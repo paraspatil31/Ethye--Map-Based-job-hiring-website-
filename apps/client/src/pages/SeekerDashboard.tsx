@@ -167,8 +167,13 @@ function JobToast({ id, title, body, distance, logo = "JN", logoColor = "bg-prim
         <p className="text-sm font-semibold text-foreground leading-snug">{body}</p>
         {distance ? <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1"><MapPin className="w-3 h-3" />{distance} away</p> : null}
       </div>
-      <button onClick={() => onDismiss(id)} className="flex-shrink-0 w-6 h-6 rounded-full bg-secondary flex items-center justify-center text-muted-foreground hover:bg-secondary/80 mt-0.5">
-        <X className="w-3 h-3" />
+      <button
+        type="button"
+        onClick={() => onDismiss(id)}
+        aria-label={`Dismiss notification: ${title}`}
+        className="flex-shrink-0 w-6 h-6 rounded-full bg-secondary flex items-center justify-center text-muted-foreground hover:bg-secondary/80 mt-0.5"
+      >
+        <X className="w-3 h-3" aria-hidden="true" />
       </button>
     </motion.div>
   );
@@ -565,7 +570,7 @@ export default function SeekerDashboard() {
             <div className="w-7 h-7 rounded-lg bg-primary/15 flex items-center justify-center text-primary">
               <MapPin className="w-3.5 h-3.5" strokeWidth={2.5} />
             </div>
-            <span className="font-extrabold text-base tracking-tight">JobNearby</span>
+            <span className="font-extrabold text-base tracking-tight">Ethye</span>
           </Link>
           <div className="flex items-center gap-3">
             <LanguageSwitcher variant="pill" />
@@ -673,14 +678,21 @@ export default function SeekerDashboard() {
                           </div>
                         </div>
                         <button
+                          type="button"
                           onClick={() => toggleSave(job.id)}
+                          aria-label={
+                            saved.has(job.id)
+                              ? `Remove ${job.title} at ${job.company} from saved jobs`
+                              : `Save ${job.title} at ${job.company}`
+                          }
+                          aria-pressed={saved.has(job.id)}
                           className={`flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
                             saved.has(job.id)
                               ? "bg-primary text-primary-foreground"
                               : "bg-secondary text-muted-foreground hover:bg-primary/10 hover:text-primary"
                           }`}
                         >
-                          <BookmarkPlus className="w-3.5 h-3.5" />
+                          <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -759,8 +771,18 @@ export default function SeekerDashboard() {
                               <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${STATUS_CONFIG[app.status].bg} ${STATUS_CONFIG[app.status].color}`}>
                                 {STATUS_CONFIG[app.status].icon}{STATUS_CONFIG[app.status].label}
                               </span>
-                              <button onClick={() => setExpanded(expanded === app.id ? null : app.id)} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-secondary transition-colors">
-                                <MoreHorizontal className="w-4 h-4" />
+                              <button
+                                type="button"
+                                onClick={() => setExpanded(expanded === app.id ? null : app.id)}
+                                aria-label={
+                                  expanded === app.id
+                                    ? `Hide details for ${app.title} at ${app.company}`
+                                    : `Show details for ${app.title} at ${app.company}`
+                                }
+                                aria-expanded={expanded === app.id}
+                                className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-secondary transition-colors"
+                              >
+                                <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
                               </button>
                             </div>
                           </div>

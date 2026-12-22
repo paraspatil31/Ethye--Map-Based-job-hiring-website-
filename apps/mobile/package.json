@@ -1,0 +1,39 @@
+{
+  "name": "@workspace/mobile",
+  "version": "1.0.0",
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/tests/**/*.test.ts",
+    "build:android": "eas build -p android --profile preview",
+    "build:prod": "eas build -p android --profile production"
+  },
+  "dependencies": {
+    "@workspace/shared": "workspace:*",
+    "expo": "~52.0.37",
+    "expo-constants": "~17.0.7",
+    "expo-font": "~13.0.4",
+    "expo-linking": "~7.0.5",
+    "expo-localization": "~16.0.1",
+    "expo-router": "~4.0.17",
+    "expo-secure-store": "~14.0.1",
+    "expo-status-bar": "~2.0.1",
+    "i18next": "^24.2.2",
+    "react": "19.1.0",
+    "react-i18next": "^15.4.1",
+    "react-native": "~0.76.7",
+    "react-native-gesture-handler": "~2.20.2",
+    "react-native-reanimated": "~3.16.7",
+    "react-native-safe-area-context": "4.12.0",
+    "react-native-screens": "~4.4.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.0",
+    "tsx": "catalog:",
+    "typescript": "^5.3.3"
+  },
+  "private": true
+}

@@ -1,9 +1,24 @@
 import { type Request, type Response, type NextFunction } from "express";
-import { UserModel, AuditLogModel } from "../models/index.js";
+import mongoose from "mongoose";
+import {
+  UserModel,
+  AuditLogModel,
+  RefreshTokenModel,
+  DeviceModel,
+  JobAlertModel,
+  SavedJobModel,
+  NotificationModel,
+  SeekerProfileModel,
+  ApplicationModel,
+  JobModel,
+  BusinessModel,
+} from "../models/index.js";
+import bcrypt from "bcryptjs";
 import { AppError } from "../middlewares/error.middleware.js";
 import { normalizeRole } from "../utils/role.js";
 import { checkEmployerProfileComplete } from "../middlewares/auth.middleware.js";
 import { getClientIp } from "../middleware/rate-limit.js";
+import { clearRefreshTokenCookie } from "../lib/session.js";
 
 /**
  * Returns current authenticated user payload with profile completeness details.
@@ -409,6 +424,224 @@ export async function updateMe(
         seekerProfile: updatedUser.seekerProfile,
         employerProfile: updatedUser.employerProfile,
       },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * GET /api/me/export
+ * DPDP Act data portability endpoint.
+ * Returns all stored personal data associated with the authenticated user as JSON.
+ */
+export async function exportMyData(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const userId = req.user?.id || req.auth?.userId;
+    if (!userId) {
+      next(new AppError(401, "Authorisation required"));
+      return;
+    }
+
+    const user = await UserModel.findById(userId).select("-password -tokenVersion").lean();
+    if (!user) {
+      next(new AppError(404, "User not found"));
+      return;
+    }
+
+    // Parallel fetch of all user data
+    const [
+      seekerProfile,
+      applications,
+      savedJobs,
+      jobAlerts,
+      notifications,
+      business,
+    ] = await Promise.all([
+      SeekerProfileModel.findOne({ userId }).lean(),
+      ApplicationModel.find({ seekerId: userId }).select("-resume.fileKey").lean(),
+      SavedJobModel.find({ userId }).populate("jobId", "title companyName location").lean(),
+      JobAlertModel.find({ userId }).lean(),
+      NotificationModel.find({ userId }).lean(),
+      BusinessModel.findOne({ recruiterId: userId }).lean(),
+    ]);
+
+    const exportPayload = {
+      meta: {
+        exportedAt: new Date().toISOString(),
+        format: "DPDP_PORTABILITY_JSON",
+        schemaVersion: "1.0",
+        jurisdiction: "Digital Personal Data Protection Act, 2023 (India)",
+      },
+      user: {
+        id: String(user._id),
+        fullName: user.fullName,
+        email: user.email,
+        phone: user.phone,
+        preferredLanguage: user.preferredLanguage || "en",
+        roles: user.roles || [user.activeRole || "seeker"],
+        activeRole: user.activeRole || "seeker",
+        companyName: user.companyName,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      },
+      seekerProfile: seekerProfile || null,
+      applications: applications.map((app: any) => ({
+        id: String(app._id),
+        jobId: String(app.jobId),
+        status: app.status,
+        note: app.note,
+        createdAt: app.createdAt,
+        history: app.statusHistory,
+      })),
+      savedJobs: savedJobs.map((sj: any) => ({
+        id: String(sj._id),
+        job: sj.jobId || null,
+        savedAt: sj.createdAt,
+      })),
+      jobAlerts: jobAlerts.map((ja: any) => ({
+        id: String(ja._id),
+        title: ja.title,
+        locationName: ja.locationName,
+        radiusKm: ja.radiusKm,
+        categories: ja.categories,
+        minSalaryMonthly: ja.minSalaryMonthly,
+        isEnabled: ja.isEnabled,
+        createdAt: ja.createdAt,
+      })),
+      notifications: notifications.map((n: any) => ({
+        id: String(n._id),
+        title: n.title,
+        message: n.message,
+        type: n.type,
+        read: n.read,
+        createdAt: n.createdAt,
+      })),
+      business: business || null,
+    };
+
+    res.setHeader("Content-Disposition", `attachment; filename="jobnearby_data_export_${userId}.json"`);
+    res.json(exportPayload);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * DELETE /api/me
+ * DPDP Act right to erasure (account deletion) endpoint.
+ * Cascades deletion across all sessions, tokens, profiles, bookmarks, alerts,
+ * and withdraws active job applications.
+ */
+export async function deleteMyAccount(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const userId = req.user?.id || req.auth?.userId;
+    if (!userId) {
+      next(new AppError(401, "Authorisation required"));
+      return;
+    }
+
+    const user = await UserModel.findById(userId);
+    if (!user) {
+      next(new AppError(404, "User not found"));
+      return;
+    }
+
+    const { password, confirmation } = (req.body || {}) as {
+      password?: string;
+      confirmation?: string;
+    };
+
+    // If the account has a password set (i.e. standard email auth), verify password unless confirmation token is provided
+    if (user.password) {
+      if (!password && confirmation !== "DELETE_MY_ACCOUNT") {
+        next(
+          new AppError(
+            400,
+            "Password or confirmation required to delete account",
+            "PASSWORD_REQUIRED"
+          )
+        );
+        return;
+      }
+      if (password) {
+        const isMatch = await bcrypt.compare(password, user.password);
+        if (!isMatch) {
+          next(new AppError(401, "Incorrect password", "INVALID_PASSWORD"));
+          return;
+        }
+      }
+    }
+
+    // 1. Purge all refresh tokens and sessions
+    await RefreshTokenModel.deleteMany({ userId });
+    clearRefreshTokenCookie(res);
+
+    // 2. Remove registered push devices
+    await DeviceModel.deleteMany({ userId });
+
+    // 3. Remove job alerts
+    await JobAlertModel.deleteMany({ userId });
+
+    // 4. Remove saved jobs bookmarks
+    await SavedJobModel.deleteMany({ userId });
+
+    // 5. Remove notifications
+    await NotificationModel.deleteMany({ userId });
+
+    // 6. Remove seeker profile
+    await SeekerProfileModel.deleteMany({ userId });
+
+    // 7. Withdraw and anonymise applications so employers cannot see personal info
+    const userObjId = mongoose.Types.ObjectId.isValid(userId)
+      ? new mongoose.Types.ObjectId(userId)
+      : null;
+
+    await ApplicationModel.updateMany(
+      { $or: [{ seekerId: userId }, ...(userObjId ? [{ seekerId: userObjId }] : [])] },
+      {
+        $set: {
+          status: "withdrawn",
+          note: "[Withdrawn — Candidate Account Deleted]",
+        },
+      }
+    );
+
+    // 8. If employer, pause open active jobs
+    await JobModel.updateMany(
+      {
+        $or: [{ recruiterId: userId }, ...(userObjId ? [{ recruiterId: userObjId }] : [])],
+        status: "active",
+      },
+      { $set: { status: "paused" } }
+    );
+
+    // 9. Write audit log entry
+    await AuditLogModel.create({
+      userId,
+      action: "ACCOUNT_DELETED",
+      details: {
+        email: user.email,
+        roles: user.roles,
+        deletedAt: new Date().toISOString(),
+      },
+      ip: getClientIp(req),
+    }).catch(() => {});
+
+    // 10. Permanently delete user document
+    await UserModel.findByIdAndDelete(userId);
+
+    res.json({
+      success: true,
+      message: "Account and associated personal data successfully deleted",
     });
   } catch (err) {
     next(err);

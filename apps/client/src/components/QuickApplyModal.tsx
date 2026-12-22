@@ -17,8 +17,9 @@ import {
   Phone,
   Mail,
   User,
-  ExternalLink,
   Check,
+  WifiOff,
+  ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getUser } from "@/lib/api";
@@ -26,6 +27,8 @@ import { applicationsApi } from "@/api/applications";
 import { seekerProfileApi, type SeekerProfile } from "@/api/seeker-profile";
 import { useToast } from "@/hooks/use-toast";
 import { formatMoney } from "@/lib/format";
+import { useOnlineStatus } from "@/hooks/useOnlineStatus.js";
+import { markUserEngaged } from "@/lib/installPrompt.js";
 
 export interface QuickApplyJob {
   id: string;
@@ -56,6 +59,7 @@ export function QuickApplyModal({ isOpen, onClose, job, onSuccess }: QuickApplyM
   const [includeResume, setIncludeResume] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [appliedSuccess, setAppliedSuccess] = useState(false);
+  const { online } = useOnlineStatus();
 
   const quickMessageChips = [
     { label: `⚡ ${t("quickApply:noteImmediate")}`, text: t("quickApply:noteImmediate") },
@@ -125,7 +129,7 @@ export function QuickApplyModal({ isOpen, onClose, job, onSuccess }: QuickApplyM
     if (!isUserSeeker) {
       toast({
         title: "Job Seeker Mode Required",
-        description: "Please switch to Job Seeker mode to apply for jobs.",
+        description: "Please sign in with a Job Seeker account to apply for jobs.",
         variant: "destructive",
       });
       return;
@@ -141,10 +145,20 @@ export function QuickApplyModal({ isOpen, onClose, job, onSuccess }: QuickApplyM
       return;
     }
 
+    if (!online) {
+      toast({
+        title: t("common:connectionRequired", "Connection required to submit"),
+        description: "You appear to be offline. Your typed note has been preserved.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     setSubmitting(true);
     try {
       await applicationsApi.apply(job.id, coverNote.trim() || undefined, includeResume);
       setAppliedSuccess(true);
+      markUserEngaged();
       toast({
         title: "Application Sent! 🎉",
         description: `Your profile snapshot has been sent to ${job.company}.`,
@@ -513,10 +527,15 @@ export function QuickApplyModal({ isOpen, onClose, job, onSuccess }: QuickApplyM
                 <Button
                   data-testid="submit-quick-apply-btn"
                   onClick={handleApply}
-                  disabled={submitting}
-                  className="flex-[2] rounded-xl text-xs font-bold h-11 bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/20 gap-1.5"
+                  disabled={submitting || !online}
+                  className="flex-[2] rounded-xl text-xs font-bold h-11 bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/20 gap-1.5 disabled:opacity-70"
                 >
-                  {submitting ? (
+                  {!online ? (
+                    <>
+                      <WifiOff className="w-3.5 h-3.5" />
+                      {t("common:connectionRequired", "Connection required to submit")}
+                    </>
+                  ) : submitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
                       {t("quickApply:submitSnapshot")}

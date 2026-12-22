@@ -1,6 +1,7 @@
 import { type Request, type Response, type NextFunction } from "express";
 import { UserModel } from "../models/index.js";
 import { AppError } from "../middlewares/error.middleware.js";
+import { serializeUser } from "../utils/serializers.js";
 
 // Never expose password or live geolocation in user response DTOs
 const SAFE_FIELDS = "-password -geoLocation";
@@ -20,7 +21,7 @@ export async function getMe(
       next(new AppError(404, "User not found"));
       return;
     }
-    res.json(userDoc.toJSON());
+    res.json(serializeUser(userDoc));
   } catch (err) {
     next(err);
   }
@@ -33,7 +34,7 @@ export async function getUser(
 ): Promise<void> {
   try {
     const targetId = req.params["id"];
-    // Account owner or admin check
+    // Account owner check
     if (req.auth?.userId !== targetId) {
       next(new AppError(403, "Access restricted to account owner"));
       return;
@@ -43,7 +44,7 @@ export async function getUser(
       next(new AppError(404, "User not found"));
       return;
     }
-    res.json(userDoc.toJSON());
+    res.json(serializeUser(userDoc));
   } catch (err) {
     next(err);
   }
@@ -90,7 +91,7 @@ export async function updateUser(
       return;
     }
 
-    res.json(userDoc.toJSON());
+    res.json(serializeUser(userDoc));
   } catch (err) {
     next(err);
   }
@@ -108,11 +109,42 @@ export async function deleteUser(
       return;
     }
 
-    const user = await UserModel.findByIdAndDelete(targetId);
+    const user = await UserModel.findById(targetId);
     if (!user) {
       next(new AppError(404, "User not found"));
       return;
     }
+
+    // Cascade deletions for complete erasure
+    const {
+      RefreshTokenModel,
+      DeviceModel,
+      JobAlertModel,
+      SavedJobModel,
+      NotificationModel,
+      SeekerProfileModel,
+      ApplicationModel,
+      JobModel,
+    } = await import("../models/index.js");
+
+    await Promise.all([
+      RefreshTokenModel.deleteMany({ userId: targetId }),
+      DeviceModel.deleteMany({ userId: targetId }),
+      JobAlertModel.deleteMany({ userId: targetId }),
+      SavedJobModel.deleteMany({ userId: targetId }),
+      NotificationModel.deleteMany({ userId: targetId }),
+      SeekerProfileModel.deleteMany({ userId: targetId }),
+      ApplicationModel.updateMany(
+        { seekerId: targetId },
+        { $set: { status: "withdrawn", note: "[Withdrawn — Account deleted]" } }
+      ),
+      JobModel.updateMany(
+        { recruiterId: targetId, status: "active" },
+        { $set: { status: "paused" } }
+      ),
+      UserModel.findByIdAndDelete(targetId),
+    ]);
+
     res.json({ message: "User deleted successfully" });
   } catch (err) {
     next(err);

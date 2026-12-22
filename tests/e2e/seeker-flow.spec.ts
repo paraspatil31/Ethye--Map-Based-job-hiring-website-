@@ -7,7 +7,7 @@ test.describe("Journey A: Seeker Discovery & Quick Apply Flow", () => {
   }) => {
     // 1. Visit landing page
     await page.goto("/");
-    await expect(page.locator("h1")).toContainText(/JobNearby/i);
+    await expect(page.locator("h1")).toContainText("Discover Local Shops, Live Offers & Jobs Near You");
 
     // 2. Click explore CTA
     const exploreCta = page.getByRole("button", { name: /explore map|explore nearby jobs/i }).first();
@@ -68,8 +68,8 @@ test.describe("Journey A: Seeker Discovery & Quick Apply Flow", () => {
   test("Area selection and filtering: category Retail filters to exact dataset count; URL updates and persists on reload", async ({
     page,
   }) => {
-    // Navigate directly with query params for Kothrud
-    await page.goto(`/explore?lat=${KOTHRUD_COORDS.lat}&lng=${KOTHRUD_COORDS.lng}&r=5`);
+    // Navigate directly with query params for Kothrud Jobs tab
+    await page.goto(`/explore?tab=jobs&lat=${KOTHRUD_COORDS.lat}&lng=${KOTHRUD_COORDS.lng}&r=5`);
     await expect(page.locator(".leaflet-container")).toHaveAttribute("data-map-ready", "true");
 
     // On mobile, expand bottom sheet if snap button is visible
@@ -78,8 +78,8 @@ test.describe("Journey A: Seeker Discovery & Quick Apply Flow", () => {
       await snapHalfBtn.click();
     }
 
-    // Filter by Retail category chip
-    const retailChip = page.getByRole("button", { name: /retail/i }).first();
+    // Filter by Retail category chip (toggle button with aria-pressed, not a map marker)
+    const retailChip = page.locator("button[aria-pressed]:visible").filter({ hasText: /retail/i }).first();
     await retailChip.click();
 
     // Verify URL contains cat=Retail
@@ -101,8 +101,8 @@ test.describe("Journey A: Seeker Discovery & Quick Apply Flow", () => {
   test("Clustering (MAP-005): 12 close jobs in Andheri West form a cluster marker", async ({
     page,
   }) => {
-    // Zoomed out over Andheri West
-    await page.goto(`/explore?lat=${ANDHERI_COORDS.lat}&lng=${ANDHERI_COORDS.lng}&r=10`);
+    // Zoomed out over Andheri West on the Jobs tab
+    await page.goto(`/explore?tab=jobs&lat=${ANDHERI_COORDS.lat}&lng=${ANDHERI_COORDS.lng}&r=10`);
     await expect(page.locator(".leaflet-container")).toHaveAttribute("data-map-ready", "true");
 
     // Check cluster marker exists with 12 or aggregated count
@@ -113,7 +113,7 @@ test.describe("Journey A: Seeker Discovery & Quick Apply Flow", () => {
   test("Job selection and deep link: card click opens details /jobs/:id with ₹ formatting and share links", async ({
     page,
   }) => {
-    await page.goto(`/explore?lat=${KOTHRUD_COORDS.lat}&lng=${KOTHRUD_COORDS.lng}&r=5`);
+    await page.goto(`/explore?tab=jobs&lat=${KOTHRUD_COORDS.lat}&lng=${KOTHRUD_COORDS.lng}&r=5`);
     await expect(page.locator(".leaflet-container")).toHaveAttribute("data-map-ready", "true");
 
     // On mobile, expand bottom sheet if snap button is visible
@@ -146,7 +146,7 @@ test.describe("Journey A: Seeker Discovery & Quick Apply Flow", () => {
   test("Quick Apply flow (@smoke): authenticated verified seeker applies with snapshot, note chip, and sees pending in dashboard", async ({
     authedPage,
   }) => {
-    await authedPage.goto(`/explore?lat=${KOTHRUD_COORDS.lat}&lng=${KOTHRUD_COORDS.lng}&r=5`);
+    await authedPage.goto(`/explore?tab=jobs&lat=${KOTHRUD_COORDS.lat}&lng=${KOTHRUD_COORDS.lng}&r=5`);
     await expect(authedPage.locator(".leaflet-container")).toHaveAttribute("data-map-ready", "true");
 
     // On mobile, expand bottom sheet if snap button is visible
@@ -196,7 +196,7 @@ test.describe("Journey A: Seeker Discovery & Quick Apply Flow", () => {
     seekerUser,
   }) => {
     // 1. Navigate to explore
-    await authedPage.goto(`/explore?lat=${KOTHRUD_COORDS.lat}&lng=${KOTHRUD_COORDS.lng}&r=5`);
+    await authedPage.goto(`/explore?tab=jobs&lat=${KOTHRUD_COORDS.lat}&lng=${KOTHRUD_COORDS.lng}&r=5`);
     await expect(authedPage.locator(".leaflet-container")).toHaveAttribute("data-map-ready", "true");
 
     const snapHalfBtn = authedPage.locator('[data-testid="bottom-sheet-snap-half"]');

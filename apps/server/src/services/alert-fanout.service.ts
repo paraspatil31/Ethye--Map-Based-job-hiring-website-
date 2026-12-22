@@ -70,8 +70,13 @@ export async function processJobAlertFanout(jobId: string | Types.ObjectId): Pro
     return { status: "skipped", matchedCount: 0, insertedCount: 0 };
   }
 
-  // 1. Skip if job is not active or missing GeoJSON coordinates
-  if (job.status !== "active" || job.isActive === false) {
+  // 1. Skip if job is not active, under moderation, or missing GeoJSON coordinates
+  if (
+    job.status !== "active" ||
+    job.isActive === false ||
+    job.moderationStatus === "under_review" ||
+    job.moderationStatus === "actioned"
+  ) {
     await JobModel.updateOne({ _id: job._id }, { fanoutStatus: "skipped" });
     return { status: "skipped", matchedCount: 0, insertedCount: 0 };
   }
@@ -82,15 +87,43 @@ export async function processJobAlertFanout(jobId: string | Types.ObjectId): Pro
     return { status: "skipped", matchedCount: 0, insertedCount: 0 };
   }
 
-  // 2. Check recruiter trust rules (non-banned, email verified)
+  // 2. Check recruiter trust rules (non-banned, non-suspended, email verified)
   const recruiter = await UserModel.findById(job.recruiter).lean();
-  if (!recruiter || recruiter.status === "banned" || !recruiter.emailVerified) {
+  if (
+    !recruiter ||
+    recruiter.status === "banned" ||
+    recruiter.status === "suspended" ||
+    !recruiter.emailVerified
+  ) {
     await JobModel.updateOne({ _id: job._id }, { fanoutStatus: "skipped" });
     return { status: "skipped", matchedCount: 0, insertedCount: 0 };
   }
 
-  // 3. Mark as processing
-  await JobModel.updateOne({ _id: job._id }, { fanoutStatus: "processing" });
+  // 3. Mark as processing with atomic lease locking (single-runner guard)
+  const staleTime = new Date(Date.now() - 5 * 60 * 1000); // 5 min lease expiry
+  const acquired = await JobModel.findOneAndUpdate(
+    {
+      _id: job._id,
+      $or: [
+        { fanoutStatus: "pending" },
+        { fanoutStatus: { $exists: false } },
+        { fanoutStatus: "done" },
+        { fanoutStatus: "processing", updatedAt: { $lt: staleTime } },
+      ],
+    },
+    {
+      $set: {
+        fanoutStatus: "processing",
+        fanoutLockedAt: new Date(),
+      },
+    },
+    { new: true }
+  );
+
+  if (!acquired) {
+    // Another worker instance has already acquired this job
+    return { status: "skipped", matchedCount: 0, insertedCount: 0 };
+  }
 
   try {
     const [jobLng, jobLat] = coordinates;
@@ -327,3 +360,44 @@ export async function sweepPendingJobAlerts(): Promise<number> {
     return 0;
   }
 }
+
+let isWorkerRunning = false;
+let workerInterval: NodeJS.Timeout | null = null;
+let lastSweepAt: Date | null = null;
+
+export function getWorkerHealth(): { running: boolean; lastSweepAt: Date | null; mode: string } {
+  return {
+    running: isWorkerRunning,
+    lastSweepAt,
+    mode: "single-runner-polling",
+  };
+}
+
+export function startAlertWorker(intervalMs = 30000): void {
+  if (workerInterval) return;
+  isWorkerRunning = true;
+  lastSweepAt = new Date();
+
+  workerInterval = setInterval(async () => {
+    try {
+      lastSweepAt = new Date();
+      await sweepPendingJobAlerts();
+    } catch (err) {
+      logger.error({ err }, "Periodic alert fanout worker sweep error");
+    }
+  }, intervalMs);
+
+  // Unref so the interval does not hold process open during tests or exits
+  if (workerInterval.unref) {
+    workerInterval.unref();
+  }
+}
+
+export function stopAlertWorker(): void {
+  if (workerInterval) {
+    clearInterval(workerInterval);
+    workerInterval = null;
+  }
+  isWorkerRunning = false;
+}
+

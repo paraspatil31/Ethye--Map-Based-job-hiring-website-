@@ -4,12 +4,15 @@ import { createServer, type Server } from "node:http";
 import app from "../app.js";
 import { connectDB, disconnectDB } from "../config/database.js";
 import { UserModel } from "../models/user.model.js";
+import { getTestOutbox } from "../lib/email.js";
+import { hashToken } from "../lib/session.js";
 
 describe("JobNearby Core Security, Auth & Application Flow Tests", () => {
   let server: Server;
   let baseUrl: string;
 
   before(async () => {
+    process.env["NODE_ENV"] = "test";
     process.env["JWT_SECRET"] = "test-jwt-secret-key-32chars-minimum!";
     await connectDB();
     await new Promise<void>((resolve) => {
@@ -559,13 +562,19 @@ describe("JobNearby Core Security, Auth & Application Flow Tests", () => {
     });
 
     it("POST /api/auth/verify-email validates tokens properly", async () => {
-      // Find a user with verificationToken from register flow
-      const user = await UserModel.findOne({ verificationToken: { $exists: true, $ne: null } }).select("+verificationToken");
-      if (user && user.verificationToken) {
+      // Extract raw verification token from test outbox and confirm DB stores only its SHA-256 hash
+      const outbox = getTestOutbox();
+      const verifyMail = [...outbox].reverse().find((m) => m.text.includes("verify-email?token="));
+      const rawToken = verifyMail?.text.match(/token=([a-f0-9]+)/i)?.[1];
+      if (rawToken && verifyMail) {
+        const user = await UserModel.findOne({ email: verifyMail.to }).select("+verificationToken");
+        assert.ok(user?.verificationToken);
+        assert.equal(user.verificationToken, hashToken(rawToken));
+
         const validRes = await fetch(`${baseUrl}/auth/verify-email`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token: user.verificationToken }),
+          body: JSON.stringify({ token: rawToken }),
         });
         assert.equal(validRes.status, 200);
         const validData = (await validRes.json()) as { success: boolean };
@@ -590,16 +599,24 @@ describe("JobNearby Core Security, Auth & Application Flow Tests", () => {
       });
       assert.equal(forgotRes.status, 200);
 
-      // 2. Query reset token from DB
+      // 2. Extract raw reset token from outbox and verify DB stores its SHA-256 hash
+      const outbox = getTestOutbox();
+      const resetMail = [...outbox].reverse().find(
+        (m) => m.to === "alice@test.local" && m.text.includes("reset-password?token=")
+      );
+      const rawResetToken = resetMail?.text.match(/token=([a-f0-9]+)/i)?.[1];
+      assert.ok(rawResetToken);
+
       const user = await UserModel.findOne({ email: "alice@test.local" }).select("+resetPasswordToken");
       assert.ok(user?.resetPasswordToken);
+      assert.equal(user.resetPasswordToken, hashToken(rawResetToken));
 
-      // 3. Reset password with token
+      // 3. Reset password with raw token
       const resetRes = await fetch(`${baseUrl}/auth/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          token: user.resetPasswordToken,
+          token: rawResetToken,
           newPassword: "BrandNewPassword123!",
         }),
       });
@@ -607,7 +624,7 @@ describe("JobNearby Core Security, Auth & Application Flow Tests", () => {
       const resetData = (await resetRes.json()) as { success: boolean };
       assert.equal(resetData.success, true);
 
-      // 4. Verify login with new password works
+      // 4. Verify login with new password works and refresh seekerToken (old tokens are revoked on reset)
       const loginRes = await fetch(`${baseUrl}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -616,6 +633,9 @@ describe("JobNearby Core Security, Auth & Application Flow Tests", () => {
           password: "BrandNewPassword123!",
         }),
       });
+      assert.equal(loginRes.status, 200);
+      const loginData = (await loginRes.json()) as { token: string };
+      seekerToken = loginData.token;
     });
   });
 

@@ -42,6 +42,14 @@ export interface IJobPay {
 
 export type ResumePolicy = "none" | "optional" | "required";
 
+export interface IJobModeration {
+  reasonCode?: string;
+  note?: string;
+  by?: Types.ObjectId;
+  at?: Date;
+  previousStatus?: string;
+}
+
 export interface IJob extends Document {
   title: string;
   company: string;
@@ -71,6 +79,10 @@ export interface IJob extends Document {
   isActive: boolean;
   viewsCount: number;
   applicationsCount: number;
+  reportCount?: number;
+  moderationStatus?: "clean" | "flagged" | "under_review" | "actioned";
+  moderationReason?: string;
+  moderation?: IJobModeration;
   fanoutStatus?: "pending" | "processing" | "done" | "skipped" | "failed";
   fanoutAttempts?: number;
   fanoutAt?: Date;
@@ -152,6 +164,21 @@ const jobSchema = new mongoose.Schema<IJob>(
     isActive: { type: Boolean, default: true },
     viewsCount: { type: Number, default: 0 },
     applicationsCount: { type: Number, default: 0 },
+    reportCount: { type: Number, default: 0 },
+    moderationStatus: {
+      type: String,
+      enum: ["clean", "flagged", "under_review", "actioned"],
+      default: "clean",
+      index: true,
+    },
+    moderationReason: { type: String, trim: true },
+    moderation: {
+      reasonCode: { type: String },
+      note: { type: String },
+      by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+      at: { type: Date },
+      previousStatus: { type: String },
+    },
     fanoutStatus: {
       type: String,
       enum: ["pending", "processing", "done", "skipped", "failed"],

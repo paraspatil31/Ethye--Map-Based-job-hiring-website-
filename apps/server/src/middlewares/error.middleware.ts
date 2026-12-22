@@ -1,5 +1,6 @@
 import { type Request, type Response, type NextFunction } from "express";
 import { logger } from "../lib/logger.js";
+import { captureServerException } from "../lib/sentry.js";
 
 export class AppError extends Error {
   constructor(
@@ -48,6 +49,17 @@ export function errorMiddleware(
   }
 
   if (err instanceof Error) {
+    const bodyErr = err as Error & { type?: string; status?: number };
+    if (bodyErr.type === "entity.parse.failed" || (err instanceof SyntaxError && bodyErr.status === 400)) {
+      res.status(400).json({ status: "error", message: "Invalid JSON payload" });
+      return;
+    }
+
+    if (bodyErr.type === "entity.too.large" || bodyErr.status === 413) {
+      res.status(413).json({ status: "error", message: "Request payload too large" });
+      return;
+    }
+
     if (err.name === "ValidationError") {
       res.status(400).json({ status: "error", message: err.message });
       return;
@@ -80,6 +92,7 @@ export function errorMiddleware(
   }
 
   logger.error({ err }, "Unhandled error");
+  captureServerException(err);
   res.status(500).json({
     status: "error",
     message:

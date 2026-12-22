@@ -20,6 +20,7 @@ import {
   Copy,
   AlertCircle,
   FileText,
+  WifiOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getUser } from "@/lib/api";
@@ -104,7 +105,7 @@ export default function JobDetail() {
 
   const handleShare = async () => {
     const url = window.location.href;
-    const title = job ? `${job.title} at ${job.company}` : "Job on JobNearby";
+    const title = job ? `${job.title} at ${job.company}` : "Job on ethye";
     if (navigator.share) {
       try {
         await navigator.share({ title, text: `Check out this opening: ${title}`, url });
@@ -124,11 +125,11 @@ export default function JobDetail() {
     if (!job) return;
     const currentLng = i18n.language || "en";
     const url = `${window.location.origin}/jobs/${job._id || jobId}?lng=${currentLng}`;
-    let text = `Check out this job opening on JobNearby!\n*${job.title}* at *${job.company}*\nLocation: ${job.location}\nPay: ${formatJobSalary(job)}\n\nApply here: ${url}`;
+    let text = `Check out this job opening on ethye!\n*${job.title}* at *${job.company}*\nLocation: ${job.location}\nPay: ${formatJobSalary(job)}\n\nApply here: ${url}`;
     if (currentLng === "hi") {
-      text = `JobNearby पर यह नई नौकरी देखें!\n*${job.title}* (${job.company})\nस्थान: ${job.location}\nवेतन: ${formatJobSalary(job)}\n\nअप्लाई करें: ${url}`;
+      text = `ethye पर यह नई नौकरी देखें!\n*${job.title}* (${job.company})\nस्थान: ${job.location}\nवेतन: ${formatJobSalary(job)}\n\nअप्लाई करें: ${url}`;
     } else if (currentLng === "mr") {
-      text = `JobNearby वर ही नवीन नोकरी पहा!\n*${job.title}* (${job.company})\nठिकाण: ${job.location}\nपगार: ${formatJobSalary(job)}\n\nअप्लाय करा: ${url}`;
+      text = `ethye वर ही नवीन नोकरी पहा!\n*${job.title}* (${job.company})\nठिकाण: ${job.location}\nपगार: ${formatJobSalary(job)}\n\nअप्लाय करा: ${url}`;
     }
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
   };
@@ -173,20 +174,42 @@ export default function JobDetail() {
   }
 
   if (error || !job) {
+    const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4">
-        <div className="w-14 h-14 rounded-full bg-rose-100 flex items-center justify-center text-rose-600 mb-4">
-          <AlertCircle className="w-7 h-7" />
+      <div data-testid="job-detail-offline-fallback" className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 text-center">
+        <div className={`w-14 h-14 rounded-full flex items-center justify-center mb-4 ${isOffline ? "bg-amber-100 text-amber-600" : "bg-rose-100 text-rose-600"}`}>
+          {isOffline ? <WifiOff className="w-7 h-7" /> : <AlertCircle className="w-7 h-7" />}
         </div>
-        <h2 className="text-xl font-bold text-slate-900 mb-2">{t("jobs:closedJob")}</h2>
-        <p className="text-sm text-muted-foreground text-center max-w-sm mb-6">
-          This job may have been filled, removed, or expired.
+        <h2 className="text-xl font-bold text-slate-900 mb-2">
+          {isOffline ? t("common:offlineBanner", "You're offline") : t("jobs:closedJob")}
+        </h2>
+        <p className="text-sm text-muted-foreground max-w-sm mb-6">
+          {isOffline
+            ? "This job has not been cached on your device yet. Reconnect to the internet to view details, or browse saved jobs."
+            : "This job may have been filled, removed, or expired."}
         </p>
-        <Link href="/explore">
-          <Button className="rounded-xl font-bold gap-2">
-            <ArrowLeft className="w-4 h-4" /> {t("common:back")}
-          </Button>
-        </Link>
+        <div className="flex items-center gap-3">
+          {isOffline && (
+            <Button
+              onClick={() => {
+                if (jobId) {
+                  setLoading(true);
+                  jobsApi.get(jobId).then(setJob).catch(() => {}).finally(() => setLoading(false));
+                }
+              }}
+              variant="outline"
+              className="rounded-xl font-bold gap-2"
+            >
+              {t("common:retry", "Retry")}
+            </Button>
+          )}
+          <Link href="/explore">
+            <Button className="rounded-xl font-bold gap-2">
+              <ArrowLeft className="w-4 h-4" /> {t("common:back")}
+            </Button>
+          </Link>
+        </div>
       </div>
     );
   }
@@ -212,7 +235,7 @@ export default function JobDetail() {
             <div className="w-6 h-6 rounded-md bg-primary/15 flex items-center justify-center text-primary">
               <MapPin className="w-3.5 h-3.5" strokeWidth={2.5} />
             </div>
-            <span className="font-extrabold text-sm tracking-tight">JobNearby</span>
+            <span className="font-extrabold text-sm tracking-tight">Ethye</span>
           </Link>
         </div>
 
