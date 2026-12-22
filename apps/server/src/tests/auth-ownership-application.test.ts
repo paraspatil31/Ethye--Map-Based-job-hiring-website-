@@ -529,25 +529,32 @@ describe("JobNearby Core Security, Auth & Application Flow Tests", () => {
 
   describe("8. Google Sign-In, Email Verification & Password Reset (AUTH-001)", () => {
     it("POST /api/auth/google creates/signs in user with verified email", async () => {
-      const res = await fetch(`${baseUrl}/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: "googleuser@example.com",
-          fullName: "Google Tester",
-          role: "seeker",
-          location: "Bandra, Mumbai",
-        }),
-      });
-      assert.equal(res.status, 200);
-      const data = (await res.json()) as {
-        token: string;
-        user: { email: string; emailVerified: boolean; role: string };
-      };
-      assert.ok(data.token);
-      assert.equal(data.user.email, "googleuser@example.com");
-      assert.equal(data.user.emailVerified, true);
-      assert.equal(data.user.role, "seeker");
+      const prevAllow = process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"];
+      process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"] = "true";
+      try {
+        const res = await fetch(`${baseUrl}/auth/google`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "googleuser@example.com",
+            fullName: "Google Tester",
+            role: "seeker",
+            location: "Bandra, Mumbai",
+          }),
+        });
+        assert.equal(res.status, 200);
+        const data = (await res.json()) as {
+          token: string;
+          user: { email: string; emailVerified: boolean; role: string };
+        };
+        assert.ok(data.token);
+        assert.equal(data.user.email, "googleuser@example.com");
+        assert.equal(data.user.emailVerified, true);
+        assert.equal(data.user.role, "seeker");
+      } finally {
+        if (prevAllow === undefined) delete process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"];
+        else process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"] = prevAllow;
+      }
     });
 
     it("POST /api/auth/resend-verification returns generic 200 response", async () => {

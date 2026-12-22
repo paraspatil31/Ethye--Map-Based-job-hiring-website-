@@ -9,7 +9,7 @@ import {
   LoginActivityModel,
   NotificationModel,
 } from "../models/index.js";
-import { REFRESH_COOKIE_NAME } from "../lib/session.js";
+import { REFRESH_COOKIE_NAME, hashToken } from "../lib/session.js";
 import { generateTotpCode } from "../lib/totp.js";
 
 describe("AUTH-SECURITY: Sessions, Change Password, 2FA TOTP, & Activity", () => {
@@ -411,11 +411,22 @@ describe("AUTH-SECURITY: Sessions, Change Password, 2FA TOTP, & Activity", () =>
 
     // Suspend other user and verify login, googleAuth, and refresh are blocked
     await UserModel.updateOne({ email: "other_sec_user@example.com" }, { status: "suspended" });
-    const suspGoogle = await fetch(`${baseUrl}/auth/google`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "other_sec_user@example.com" }),
-    });
+    const prevAllowUnverified = process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"];
+    process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"] = "true";
+    let suspGoogle: Response;
+    try {
+      suspGoogle = await fetch(`${baseUrl}/auth/google`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "other_sec_user@example.com" }),
+      });
+    } finally {
+      if (prevAllowUnverified === undefined) {
+        delete process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"];
+      } else {
+        process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"] = prevAllowUnverified;
+      }
+    }
     assert.equal(suspGoogle.status, 403);
   });
 
@@ -423,7 +434,7 @@ describe("AUTH-SECURITY: Sessions, Change Password, 2FA TOTP, & Activity", () =>
     await UserModel.updateOne(
       { email: "sec_user@example.com" },
       {
-        resetPasswordToken: "expired-reset-token-123",
+        resetPasswordToken: hashToken("expired-reset-token-123"),
         resetPasswordExpiresAt: new Date(Date.now() - 60_000),
       }
     );
@@ -440,7 +451,7 @@ describe("AUTH-SECURITY: Sessions, Change Password, 2FA TOTP, & Activity", () =>
     await UserModel.updateOne(
       { email: "sec_user@example.com" },
       {
-        resetPasswordToken: "valid-reset-token-123",
+        resetPasswordToken: hashToken("valid-reset-token-123"),
         resetPasswordExpiresAt: new Date(Date.now() + 600_000),
       }
     );

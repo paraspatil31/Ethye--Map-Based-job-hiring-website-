@@ -496,15 +496,36 @@ export async function googleAuth(
       companyName?: string;
     };
 
-    let resolvedEmail = email;
-    let resolvedName = fullName;
-    let resolvedGoogleId = googleId;
+    let resolvedEmail: string | undefined;
+    let resolvedName: string | undefined;
+    let resolvedGoogleId: string | undefined;
 
     const googleClientId = process.env["GOOGLE_CLIENT_ID"];
     const isProduction = process.env["NODE_ENV"] === "production";
+    const allowUnverified =
+      !isProduction && process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"] === "true";
 
     if (credential) {
-      if (googleClientId) {
+      if (allowUnverified && !googleClientId) {
+        resolvedEmail = email;
+        resolvedName = fullName;
+        resolvedGoogleId = googleId;
+        // Explicit opt-in non-production dev/test fallback: decode JWT payload without signature check
+        try {
+          const parts = credential.split(".");
+          if (parts.length === 3) {
+            const payload = JSON.parse(Buffer.from(parts[1]!, "base64").toString("utf-8"));
+            if (payload.email) resolvedEmail = payload.email;
+            if (payload.name) resolvedName = payload.name;
+            if (payload.sub) resolvedGoogleId = payload.sub;
+          }
+        } catch {
+          // Fallback to direct fields only when ALLOW_UNVERIFIED_GOOGLE_AUTH=true
+        }
+      } else if (!googleClientId) {
+        next(new AppError(503, "Google Sign-In is not configured on this server", "GOOGLE_NOT_CONFIGURED"));
+        return;
+      } else {
         const verifyRes = await fetch(
           `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
         );
@@ -534,27 +555,15 @@ export async function googleAuth(
           return;
         }
         resolvedEmail = tokenInfo.email;
-        resolvedName = tokenInfo.name || resolvedName;
-        resolvedGoogleId = tokenInfo.sub || resolvedGoogleId;
-      } else if (isProduction) {
-        next(new AppError(503, "Google Sign-In is not configured on this server", "GOOGLE_NOT_CONFIGURED"));
-        return;
-      } else {
-        // Non-production dev/test fallback: decode JWT payload without signature check
-        try {
-          const parts = credential.split(".");
-          if (parts.length === 3) {
-            const payload = JSON.parse(Buffer.from(parts[1]!, "base64").toString("utf-8"));
-            if (payload.email) resolvedEmail = payload.email;
-            if (payload.name) resolvedName = payload.name;
-            if (payload.sub) resolvedGoogleId = payload.sub;
-          }
-        } catch {
-          // Fallback to direct fields
-        }
+        resolvedName = tokenInfo.name || fullName;
+        resolvedGoogleId = tokenInfo.sub || googleId;
       }
-    } else if (isProduction) {
-      next(new AppError(400, "Verified Google credential is required in production", "GOOGLE_CREDENTIAL_REQUIRED"));
+    } else if (allowUnverified) {
+      resolvedEmail = email;
+      resolvedName = fullName;
+      resolvedGoogleId = googleId;
+    } else {
+      next(new AppError(400, "Verified Google credential is required", "GOOGLE_CREDENTIAL_REQUIRED"));
       return;
     }
 
@@ -585,7 +594,20 @@ export async function googleAuth(
       // Existing user — ensure email is verified and googleId linked
       let updated = false;
       if (!user.emailVerified) {
+        // Prevent pre-account takeover: strip attacker-set password, 2FA, and tokens,
+        // and revoke all existing sessions before linking the verified Google account.
+        user.password = undefined;
+        user.totpEnabled = false;
+        user.totpSecret = undefined;
+        user.totpRecoveryCodes = [];
+        user.verificationToken = undefined;
+        user.verificationTokenExpiresAt = undefined;
+        user.resetPasswordToken = undefined;
+        user.resetPasswordExpiresAt = undefined;
         user.emailVerified = true;
+        await revokeAllUserSessions(user._id, res);
+        const refreshed = await UserModel.findById(user._id).select("tokenVersion").lean();
+        user.tokenVersion = refreshed?.tokenVersion ?? (user.tokenVersion ?? 0) + 1;
         updated = true;
       }
       if (resolvedGoogleId && !user.googleId) {
@@ -711,7 +733,7 @@ export async function verifyEmail(
     }
 
     const user = await UserModel.findOne({
-      verificationToken: { $in: [hashToken(token), token] },
+      verificationToken: hashToken(token),
       verificationTokenExpiresAt: { $gt: new Date() },
     });
 
@@ -871,7 +893,7 @@ export async function resetPassword(
     }
 
     const user = await UserModel.findOne({
-      resetPasswordToken: { $in: [hashToken(token), token] },
+      resetPasswordToken: hashToken(token),
       resetPasswordExpiresAt: { $gt: new Date() },
     });
 

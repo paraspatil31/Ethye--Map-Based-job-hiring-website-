@@ -525,15 +525,26 @@ describe("AUTH-002: Role & Profile Setup (Dual-Role & Context Switching)", () =>
         location: "Mumbai",
       });
 
-      const res = await fetch(`${baseUrl}/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: "existing_google@example.com",
-          role: "seeker", // Request tries to pass 'seeker'
-          googleId: "google-12345",
-        }),
-      });
+      const prevAllowUnverified = process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"];
+      process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"] = "true";
+      let res: Response;
+      try {
+        res = await fetch(`${baseUrl}/auth/google`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "existing_google@example.com",
+            role: "seeker", // Request tries to pass 'seeker'
+            googleId: "google-12345",
+          }),
+        });
+      } finally {
+        if (prevAllowUnverified === undefined) {
+          delete process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"];
+        } else {
+          process.env["ALLOW_UNVERIFIED_GOOGLE_AUTH"] = prevAllowUnverified;
+        }
+      }
 
       assert.equal(res.status, 200);
       const data = (await res.json()) as any;
