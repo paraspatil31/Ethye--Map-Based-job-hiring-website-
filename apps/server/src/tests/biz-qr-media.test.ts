@@ -116,6 +116,35 @@ describe("BIZ-007 & BIZ-008: QR Codes, OG Share Previews & EXIF-Free WebP Media 
     assert.equal(missingRes.status, 404);
   });
 
+  it("GET /b/:shortCode?qr=1 deterministically increments qrScans before redirect completes and skips non-QR redirects", async () => {
+    const beforeCounters = await DailyCounterModel.find({ businessId }).lean();
+    const baseline = beforeCounters.reduce((acc, c) => acc + (c.qrScans || 0), 0);
+
+    // Non-QR redirect must not increment qrScans
+    const plainRedirect = await fetch(`${baseUrl}/b/${shortCode}`, { redirect: "manual" });
+    assert.equal(plainRedirect.status, 302);
+    assert.equal(plainRedirect.headers.get("location"), `/businesses/${businessId}`);
+
+    const afterPlain = await DailyCounterModel.find({ businessId }).lean();
+    assert.equal(
+      afterPlain.reduce((acc, c) => acc + (c.qrScans || 0), 0),
+      baseline
+    );
+
+    // Each ?qr=1 redirect must persist its increment before returning 302
+    for (let i = 1; i <= 3; i++) {
+      const qrRes = await fetch(`${baseUrl}/b/${shortCode}?qr=1`, { redirect: "manual" });
+      assert.equal(qrRes.status, 302);
+      assert.equal(qrRes.headers.get("location"), `/businesses/${businessId}`);
+
+      const counters = await DailyCounterModel.find({ businessId }).lean();
+      assert.equal(
+        counters.reduce((acc, c) => acc + (c.qrScans || 0), 0),
+        baseline + i
+      );
+    }
+  });
+
   it("POST /api/me/media rejects non-image payloads with 400", async () => {
     const res = await fetch(`${baseUrl}/api/me/media`, {
       method: "POST",

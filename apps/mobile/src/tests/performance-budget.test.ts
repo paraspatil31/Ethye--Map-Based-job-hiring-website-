@@ -86,12 +86,22 @@ describe("MOB-011: Performance Budgets & Release Readiness Assertions", () => {
       await StorageService.saveRefreshToken("rt_perf_test_token");
       setAccessToken(null);
 
+      // Warm up Web Fetch Response internals outside the timed window so we
+      // measure refresh coordination rather than Node's one-time lazy init.
+      new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+
       let networkCalls = 0;
+      let simulatedDelayMs = 0;
       const originalFetch = globalThis.fetch;
       globalThis.fetch = async (url: any) => {
         if (String(url).includes("/auth/mobile/refresh")) {
           networkCalls++;
+          const delayStart = performance.now();
           await new Promise((res) => setTimeout(res, 20)); // 20ms simulated server latency
+          simulatedDelayMs = performance.now() - delayStart;
           return new Response(
             JSON.stringify({
               accessToken: "at_perf_rotated_123",
@@ -111,16 +121,22 @@ describe("MOB-011: Performance Budgets & Release Readiness Assertions", () => {
         const promises = Array.from({ length: 20 }, () =>
           refreshAccessTokenSingleFlight()
         );
+        const dispatchMs = performance.now() - start;
         const tokens = await Promise.all(promises);
-        const duration = performance.now() - start;
+        const totalDuration = performance.now() - start;
+        const overheadMs = totalDuration - simulatedDelayMs;
 
         assert.equal(networkCalls, 1, "Exactly 1 network request must be made");
         for (const t of tokens) {
           assert.equal(t, "at_perf_rotated_123");
         }
         assert.ok(
-          duration < 100,
-          `Expected 20-call coalesce duration < 100ms, took ${duration.toFixed(2)}ms`
+          dispatchMs < 20,
+          `Expected 20-call synchronous coalesce dispatch < 20ms, took ${dispatchMs.toFixed(2)}ms`
+        );
+        assert.ok(
+          overheadMs < 50,
+          `Expected refresh coordination overhead < 50ms (total ${totalDuration.toFixed(2)}ms, mock delay ${simulatedDelayMs.toFixed(2)}ms), got ${overheadMs.toFixed(2)}ms`
         );
       } finally {
         globalThis.fetch = originalFetch;
