@@ -1,5 +1,6 @@
 import { Router, type Request, type Response, type NextFunction, type IRouter } from "express";
 import { BusinessModel, DailyCounterModel } from "../models/index.js";
+import { logger } from "../lib/logger.js";
 import { publicBusinessFilter } from "../utils/ist-time.js";
 import { AppError } from "../middlewares/error.middleware.js";
 
@@ -55,11 +56,18 @@ router.get("/:shortCode", async (req: Request, res: Response, next: NextFunction
     const targetPath = `/businesses/${business._id.toString()}`;
 
     if (req.query["qr"] === "1") {
-      void DailyCounterModel.updateOne(
-        { businessId: business._id, dateIst: getIstDateString() },
-        { $inc: { qrScans: 1 } },
-        { upsert: true }
-      ).exec();
+      try {
+        await DailyCounterModel.updateOne(
+          { businessId: business._id, dateIst: getIstDateString() },
+          { $inc: { qrScans: 1 } },
+          { upsert: true }
+        ).exec();
+      } catch (err) {
+        logger.warn(
+          { err, businessId: business._id.toString() },
+          "Failed to increment QR scan counter"
+        );
+      }
     }
 
     const ua = String(req.headers["user-agent"] || "");
