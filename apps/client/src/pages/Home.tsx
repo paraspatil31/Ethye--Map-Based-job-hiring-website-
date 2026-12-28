@@ -3,8 +3,8 @@ import { Link, useLocation } from "wouter";
 import { useTranslation } from "react-i18next";
 import {
   MapPin, Briefcase, Search, Bell, Zap, ShieldCheck,
-  Building2, Filter, Truck, Store, Coffee, Sparkles,
-  HeartPulse, Wrench, ArrowRight, CheckCircle2, Clock,
+  Building2, Store, Coffee, Sparkles,
+  HeartPulse, Wrench, ArrowRight, CheckCircle2,
   Compass, IndianRupee, Crosshair, Plus, Minus, Star,
   Tag, Navigation, X, ChevronDown, ChevronRight, ArrowDown, Flame,
 } from "lucide-react";

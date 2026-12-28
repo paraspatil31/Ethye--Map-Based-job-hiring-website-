@@ -1,7 +1,7 @@
 import mongoose, { Types } from "mongoose";
-import { JobModel, type IJob, type IJobPay } from "../models/job.model.js";
+import { JobModel, type IJobPay } from "../models/job.model.js";
 import { JobAlertModel } from "../models/job-alert.model.js";
-import { NotificationModel, type INotification } from "../models/notification.model.js";
+import { NotificationModel } from "../models/notification.model.js";
 import { UserModel } from "../models/user.model.js";
 import { notifyUser } from "../lib/notifications.js";
 import { logger } from "../lib/logger.js";

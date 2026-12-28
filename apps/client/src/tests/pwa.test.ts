@@ -11,7 +11,6 @@ import {
   recordVisit,
   SNOOZE_STORAGE_KEY,
   VISIT_COUNT_KEY,
-  ENGAGED_KEY,
 } from "../lib/installPrompt.js";
 
 import {

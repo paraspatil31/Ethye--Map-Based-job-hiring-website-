@@ -9,11 +9,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
-  UserSearch,
   Building2,
   ChevronDown,
-  Check,
-  PlusCircle,
   LogOut,
   User,
   Briefcase,
@@ -21,25 +18,40 @@ import {
   Send,
   Loader2,
   Shield,
+  Globe,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { auth, getUser, saveSession, clearSession, getToken, type AuthUser } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { EmployerSetupModal } from "./EmployerSetupModal";
 
 interface RoleSwitcherDropdownProps {
   onRoleChanged?: (newRole: "seeker" | "recruiter") => void;
+  onLanguageChange?: (lang: "en" | "hi" | "mr") => void;
+  onOpenProfile?: () => void;
+  profileReadiness?: number;
   className?: string;
 }
 
 export function RoleSwitcherDropdown({
   onRoleChanged,
+  onLanguageChange,
+  onOpenProfile,
+  profileReadiness,
   className = "",
 }: RoleSwitcherDropdownProps) {
+  const { i18n } = useTranslation();
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [user, setUser] = useState<AuthUser | null>(() => getUser());
   const [switching, setSwitching] = useState(false);
   const [showEmployerSetup, setShowEmployerSetup] = useState(false);
+
+  const currentLang = ((i18n.language || "en").slice(0, 2) as "en" | "hi" | "mr");
+  const handleSelectLanguage = (code: "en" | "hi" | "mr") => {
+    void i18n.changeLanguage(code);
+    onLanguageChange?.(code);
+  };
 
   useEffect(() => {
     let active = true;
@@ -230,7 +242,10 @@ export function RoleSwitcherDropdown({
           </button>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent align="end" className="w-64 p-2 rounded-2xl bg-white shadow-xl border-border/60">
+        <DropdownMenuContent
+          align="end"
+          className="w-64 p-2 rounded-2xl bg-white/95 backdrop-blur-md shadow-xl border border-slate-200/80"
+        >
           <DropdownMenuLabel className="p-2 font-normal">
             <p className="text-sm font-bold truncate">{user.fullName || "User"}</p>
             <p className="text-xs text-muted-foreground truncate">{user.email}</p>
@@ -267,11 +282,18 @@ export function RoleSwitcherDropdown({
                   <span>Seeker Dashboard</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => navigate("/profile/seeker")}
-                  className="flex items-center gap-2 text-xs p-2 rounded-xl cursor-pointer"
+                  onClick={() => (onOpenProfile ? onOpenProfile() : navigate("/profile"))}
+                  className="flex items-center justify-between gap-2 text-xs p-2 rounded-xl cursor-pointer"
                 >
-                  <User className="w-4 h-4 text-muted-foreground" />
-                  <span>My Seeker Profile</span>
+                  <span className="flex items-center gap-2">
+                    <User className="w-4 h-4 text-muted-foreground" />
+                    <span>My Seeker Profile</span>
+                  </span>
+                  {typeof profileReadiness === "number" && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                      {profileReadiness}%
+                    </span>
+                  )}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => navigate("/saved-jobs")}
@@ -289,6 +311,43 @@ export function RoleSwitcherDropdown({
                 </DropdownMenuItem>
               </>
             )}
+          </div>
+
+          <DropdownMenuSeparator className="my-1" />
+
+          {/* Language Switcher Section */}
+          <div className="px-2 py-1.5 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+              Language
+            </span>
+            <div
+              className="inline-flex items-center p-0.5 rounded-full bg-slate-100 border border-slate-200/80"
+              role="group"
+              aria-label="Language switcher"
+            >
+              {(["en", "hi", "mr"] as const).map((code) => {
+                const active = currentLang === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSelectLanguage(code);
+                    }}
+                    aria-pressed={active}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase transition-colors ${
+                      active
+                        ? "bg-[#FACC15] text-[#18181B] shadow-xs"
+                        : "text-zinc-500 hover:text-[#18181B]"
+                    }`}
+                  >
+                    {code}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <DropdownMenuSeparator className="my-1" />

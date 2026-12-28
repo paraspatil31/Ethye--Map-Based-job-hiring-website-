@@ -58,7 +58,7 @@ function Router() {
             return null;
           }}
         </Route>
-        <Route path="/dashboard/seeker" component={SeekerDashboard} />
+        <Route path="/dashboard/seeker">{() => <SeekerDashboard />}</Route>
         <Route path="/dashboard/recruiter" component={RecruiterDashboard} />
         <Route path="/post-job" component={PostJob} />
         <Route path="/map" component={MapExplorer} />

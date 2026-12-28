@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { WifiOff, Wifi } from "lucide-react";
+import { WifiOff } from "lucide-react";
 import { useOnlineStatus } from "../hooks/useOnlineStatus.js";
 import { useToast } from "@/hooks/use-toast";
 

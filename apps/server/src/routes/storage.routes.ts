@@ -1,13 +1,11 @@
 import { Router, type Request, type Response } from "express";
 import path from "node:path";
-import fsp from "node:fs/promises";
 import { LocalStorageService, getStorageService } from "../lib/storage.js";
 
 const router = Router();
 
 function parseMultipart(buffer: Buffer, boundary: string): { fields: Record<string, string>; file?: { filename: string; buffer: Buffer; contentType: string } } {
   const boundaryBuffer = Buffer.from(`--${boundary}`);
-  const endBoundaryBuffer = Buffer.from(`--${boundary}--`);
   const fields: Record<string, string> = {};
   let file: { filename: string; buffer: Buffer; contentType: string } | undefined;
 

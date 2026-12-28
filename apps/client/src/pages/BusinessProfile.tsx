@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useRoute, useLocation, Link } from "wouter";
-import { motion } from "framer-motion";
 import {
-  Building2,
   MapPin,
   Phone,
   MessageSquare,
@@ -10,7 +8,6 @@ import {
   Mail,
   Clock,
   ShieldCheck,
-  Briefcase,
   ChevronLeft,
   ArrowRight,
   ExternalLink,
@@ -18,7 +15,6 @@ import {
   Share2,
   CheckCircle2,
   AlertCircle,
-  IndianRupee,
   Tag,
   QrCode,
   Copy,

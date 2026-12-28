@@ -1,4 +1,4 @@
-import test, { before, after, describe, it } from "node:test";
+import { before, after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import mongoose from "mongoose";

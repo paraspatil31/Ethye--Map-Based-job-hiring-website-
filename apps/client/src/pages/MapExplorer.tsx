@@ -4,8 +4,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   MapPin, Search, Briefcase,
   Clock, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, X,
-  Navigation, Loader2, Check, Compass, ShieldCheck,
-  AlertCircle, FileText,
+  Loader2, Check, Compass, ShieldCheck,
+  AlertCircle,
   WifiOff, Plus, Minus, Crosshair,
 } from "lucide-react";
 import { getEnabledCities, getCityBySlug, type BusinessTypeSlug, type CityConfig } from "@workspace/shared";
@@ -52,14 +52,11 @@ import { type ViewportBounds, formatBoundsParam } from "@/hooks/useViewportSearc
 import { AreaSearchModal } from "@/components/AreaSearchModal";
 import { QuickApplyModal, type QuickApplyJob } from "@/components/QuickApplyModal";
 import { useTranslation } from "react-i18next";
-import { categoryLabel } from "@/lib/categories";
-import { formatDistanceMeters } from "@/lib/format";
 import {
   getLastLocation,
   saveLastLocation,
   formatShareUrlCoords,
   checkGeolocationPermission,
-  DEFAULT_FALLBACK_LOCATION,
 } from "@/lib/locationStorage";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus.js";
 
@@ -398,7 +395,11 @@ export default function MapExplorer() {
   // MAP-006: Restore remembered location if no explicit URL coordinates provided
   const savedLocation = initialCenter || locationParam ? null : getLastLocation();
 
-  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
+  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(
+    savedLocation?.source === "gps"
+      ? { lat: savedLocation.lat, lng: savedLocation.lng }
+      : null
+  );
   const [searchCenter, setSearchCenter] = useState<{ lat: number; lng: number } | null>(
     initialCenter ?? (savedLocation ? { lat: savedLocation.lat, lng: savedLocation.lng } : null)
   );
@@ -1165,6 +1166,8 @@ export default function MapExplorer() {
     mapLayer,
     effectiveCenter.lat,
     effectiveCenter.lng,
+    userPos?.lat,
+    userPos?.lng,
     radius,
     categoryFilter,
     typeFilter,

@@ -6,7 +6,7 @@ import {
   ArrowLeft, Pencil, Save, X, MapPin, Mail, Briefcase,
   CheckCircle2, Loader2, Plus, Sparkles, Shield, Clock,
   IndianRupee, Phone, Check, ChevronRight, AlertCircle, Languages,
-  GraduationCap, Calendar, Zap, Globe, FileText, Upload, Trash2, Download,
+  GraduationCap, Zap, Globe, FileText, Upload, Trash2, Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

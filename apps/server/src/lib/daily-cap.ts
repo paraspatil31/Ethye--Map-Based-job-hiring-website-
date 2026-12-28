@@ -1,5 +1,4 @@
 import { ActivityCapModel } from "../models/activity-cap.model.js";
-import { abuseConfig } from "../config/abuse.js";
 import { recordAbuse } from "./abuse-log.js";
 
 export function getUtcDayString(date = new Date()): string {
