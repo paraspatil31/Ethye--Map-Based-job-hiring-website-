@@ -1,5 +1,5 @@
 import mongoose, { type Document, type Model, type Types } from "mongoose";
-import { normalizeRole, type CanonicalRole, type StoredRole, STORED_ROLES } from "../utils/role.js";
+import { normalizeRole, type StoredRole, STORED_ROLES } from "../utils/role.js";
 
 export interface ISeekerProfile {
   headline?: string;

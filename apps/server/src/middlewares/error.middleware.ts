@@ -24,7 +24,7 @@ interface MongoError {
 
 export function errorMiddleware(
   err: unknown,
-  req: Request,
+  _req: Request,
   res: Response,
   _next: NextFunction
 ): void {

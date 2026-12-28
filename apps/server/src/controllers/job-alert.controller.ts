@@ -1,7 +1,7 @@
 import { type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { Types } from "mongoose";
-import { JobAlertModel, type IJobAlert } from "../models/job-alert.model.js";
+import { JobAlertModel } from "../models/job-alert.model.js";
 import { UserModel } from "../models/user.model.js";
 import { JOB_CATEGORIES, JOB_TYPES } from "../models/job.model.js";
 import { AppError } from "../middlewares/error.middleware.js";

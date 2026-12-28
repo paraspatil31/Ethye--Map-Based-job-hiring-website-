@@ -1,5 +1,4 @@
 import { abuseConfig } from "../config/abuse.js";
-import { recordAbuse } from "./abuse-log.js";
 import { logger } from "./logger.js";
 
 export type TurnstileStatus = "ok" | "invalid" | "missing" | "unavailable";

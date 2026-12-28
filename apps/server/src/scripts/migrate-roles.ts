@@ -1,5 +1,4 @@
 import mongoose from "mongoose";
-import { UserModel } from "../models/user.model.js";
 import { normalizeRole } from "../utils/role.js";
 
 export interface MigrationResult {

@@ -1,5 +1,3 @@
-import { logger } from "../lib/logger.js";
-
 export type AbuseMode = "log" | "enforce";
 
 export interface AbuseConfig {

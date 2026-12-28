@@ -1,4 +1,4 @@
-import mongoose, { Schema, Document } from "mongoose";
+import mongoose, { Schema, Document, type Model } from "mongoose";
 
 export interface ISchemaMigration extends Document {
   name: string;
@@ -17,6 +17,6 @@ const schemaMigrationSchema = new Schema<ISchemaMigration>(
   { collection: "schema_migrations", timestamps: false }
 );
 
-export const SchemaMigrationModel =
-  mongoose.models["SchemaMigration"] ||
+export const SchemaMigrationModel: Model<ISchemaMigration> =
+  (mongoose.models["SchemaMigration"] as Model<ISchemaMigration> | undefined) ??
   mongoose.model<ISchemaMigration>("SchemaMigration", schemaMigrationSchema);

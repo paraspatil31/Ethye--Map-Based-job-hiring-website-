@@ -17,8 +17,9 @@ WORKDIR /app
 # Enable pnpm via corepack
 RUN corepack enable && corepack prepare pnpm@10.29.3 --activate
 
-# Copy monorepo dependency manifests
+# Copy monorepo dependency manifests and shared TypeScript configs
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY tsconfig.base.json tsconfig.json ./
 COPY scripts/check-pnpm.cjs ./scripts/check-pnpm.cjs
 COPY packages/ ./packages/
 COPY apps/server/ ./apps/server/

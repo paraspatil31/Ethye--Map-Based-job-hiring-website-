@@ -2,12 +2,12 @@ import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  MapPin, Plus, Briefcase, Users, Eye, LogOut, Bell,
-  ChevronDown, X, Building2, CheckCircle2, Clock, DollarSign,
-  MoreHorizontal, ToggleLeft, ToggleRight, UserCheck, Mail,
+  MapPin, Plus, Briefcase, Users, Eye,
+  X, CheckCircle2, Clock, DollarSign,
+  ToggleLeft, ToggleRight, UserCheck, Mail,
   Phone, Star, ChevronRight, Search, Filter, Inbox,
   MessageSquare, Edit3, Copy, Trash2, ExternalLink, CheckCheck,
-  Store, Globe, ShieldCheck, Zap, Check, GraduationCap, FileText, Download,
+  Store, ShieldCheck, Zap, Check, FileText, Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

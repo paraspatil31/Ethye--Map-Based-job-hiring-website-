@@ -1,12 +1,10 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { z } from "zod";
 import {
   Briefcase,
   Building2,
   MapPin,
-  IndianRupee,
-  Clock,
   Sparkles,
   CheckCircle2,
   ChevronRight,
@@ -19,10 +17,7 @@ import {
   Check,
   X,
   AlertCircle,
-  HelpCircle,
-  ExternalLink,
   Flame,
-  ArrowRight,
   ShieldCheck,
   Store,
   UtensilsCrossed,
@@ -35,13 +30,12 @@ import {
   HeartPulse,
   HardHat,
   Package,
-  Layers,
   WifiOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { jobsApi, type CreateJobInput, type JobPay } from "@/api/jobs";
+import { jobsApi, type CreateJobInput } from "@/api/jobs";
 import { geoApi, type GeoSearchResult } from "@/api/geo";
 import { getUser } from "@/lib/api";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus.js";

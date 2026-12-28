@@ -127,4 +127,28 @@ describe("SEC: Location Storage Privacy", () => {
       lng: "73.7868",
     });
   });
+
+  it("rounds restored in-memory GPS coordinates to 2 decimals when navigating to /explore", () => {
+    saveLastLocation({
+      lat: 18.5204312,
+      lng: 73.8567431,
+      label: "Current GPS Location",
+      source: "gps",
+    });
+
+    const restored = getLastLocation();
+    assert.ok(restored);
+    assert.equal(restored.source, "gps");
+    // Exact coords remain in memory for map queries
+    assert.equal(restored.lat, 18.5204312);
+    assert.equal(restored.lng, 73.8567431);
+
+    // When MapExplorer initializes userPos from savedLocation (source === "gps"),
+    // shareable URL coords are rounded to 2 decimals (~1.1 km)
+    const userPos = restored.source === "gps" ? { lat: restored.lat, lng: restored.lng } : null;
+    assert.deepEqual(formatShareUrlCoords(restored, userPos), {
+      lat: "18.52",
+      lng: "73.86",
+    });
+  });
 });

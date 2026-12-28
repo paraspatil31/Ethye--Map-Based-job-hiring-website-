@@ -1,5 +1,5 @@
 import { type Response } from "express";
-import mongoose, { Types } from "mongoose";
+import { Types } from "mongoose";
 import { NotificationModel, type INotification, type NotificationType } from "../models/notification.model.js";
 
 export type Subscriber = {
